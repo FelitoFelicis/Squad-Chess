@@ -1,0 +1,15 @@
+{
+  "name": "squad-chess",
+  "version": "1.0.0",
+  "description": "Multiplayer auto battler tournament (128-1024 players, up to 24 humans)",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "ws": "^8.23.3"
+  }
+}

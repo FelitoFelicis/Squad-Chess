@@ -1,0 +1,41 @@
+/* Squad Chess — screens: menu (buttons on the left, no window), lobby, end scene. */
+#menu::before, #lobby::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,5,12,.75) 0, rgba(8,5,12,.35) 34%, transparent 55%); }
+.menu-col { position: absolute; left: 6vw; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; gap: 26px; width: 460px; }
+.logo { font-family: var(--title); font-size: clamp(30px, 4.6vw, 58px); line-height: 1.15; color: #ffd23f; letter-spacing: 3px; text-shadow: 4px 4px 0 #7a3b00, 7px 7px 0 var(--edge); }
+.logo.small { font-size: clamp(20px, 3.5vw, 34px); text-align: center; }
+.menu-panel { display: none; flex-direction: column; gap: 14px; }
+.menu-panel.main, .menu-panel.sub.show { display: flex; }
+.menu-panel h2 { margin: 0; font-family: var(--title); font-size: 16px; color: #fff; text-shadow: 2px 2px 0 var(--edge); }
+.menu-panel p, .menu-panel .pick b, .opt, .how, #lobbyInfo, #lobbySettings, #netStatus { text-shadow: 2px 2px 0 rgba(0,0,0,.8); }
+.mb { width: 300px; height: 62px; font-size: 22px; display: flex; align-items: center; gap: 14px; padding: 0 18px; text-align: left; }
+.mb i { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; }
+.mb i .ico { width: 30px; height: 30px; }
+.namefield { display: flex; gap: 10px; align-items: center; font-weight: 700; text-shadow: 2px 2px 0 #000; }
+.namefield input, .joinbox input, #endFilter { background: #120c18; border: 3px solid var(--edge); border-radius: 5px; color: var(--text); padding: 8px 10px; font-size: 18px; width: 220px; box-shadow: inset 0 3px 0 rgba(0,0,0,.5); }
+.pick { display: flex; flex-direction: column; gap: 6px; }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg button { padding: 6px 12px; font-size: 15px; --b1: #4c4157; --b2: #362d40; }
+.seg button.on { --b1: #e3a33c; --b2: #b97a1f; --bd: #2a1606; }
+.joinbox { display: flex; gap: 8px; align-items: center; }
+.joinbox input { width: 110px; text-align: center; letter-spacing: 4px; font-family: var(--num); font-weight: 800; }
+.opt { display: flex; gap: 10px; align-items: center; }
+.how ul { margin: 0; padding-left: 18px; line-height: 1.45; }
+.invite { margin: 0 auto 10px; display: block; }
+.code { font-family: var(--num); font-weight: 800; font-size: 48px; color: #fff; letter-spacing: 10px; text-shadow: 3px 3px 0 var(--edge); }
+#lobbyPlayers { list-style: none; padding: 0; margin: 0; max-height: 240px; overflow: auto; text-shadow: 2px 2px 0 #000; }
+
+.end-wrap { max-width: 1240px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; align-items: center; }
+.end-wrap .panel { width: 100%; padding: 14px; }
+.end-wrap h3 { font-family: var(--title); font-size: 12px; color: #fff; margin: 0 0 10px; }
+#endMe { text-align: center; font-size: 22px; display: flex; gap: 8px; align-items: center; justify-content: center; }
+#podium { display: flex; gap: 14px; align-items: flex-end; }
+.pod { background: var(--panel); border: 3px solid var(--edge); border-radius: 6px; box-shadow: inset 0 0 0 2px var(--hi); padding: 10px 18px; text-align: center; min-width: 150px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.pod .m { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--edge); display: flex; align-items: center; justify-content: center; font-size: 22px; color: #120a06; }
+.pod.p1 .m { background: #ffd23f; } .pod.p2 .m { background: #d6d6d6; } .pod.p3 .m { background: #d08a4b; }
+#endChart { width: 100%; height: auto; background: #120c18; border: 3px solid var(--edge); }
+#endLegend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; }
+#endLegend i { display: inline-block; width: 12px; height: 12px; margin-right: 4px; border: 2px solid var(--edge); }
+table.lb { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: 8px; }
+table.lb td { padding: 3px 6px; border-bottom: 2px solid rgba(0,0,0,.3); }
+table.lb tr.me { background: #b97a1f; }
+#endTable { max-height: 420px; overflow: auto; }

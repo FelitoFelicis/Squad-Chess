@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squad Chess</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Press+Start+2P&family=Rubik:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/screens.css">
+<link rel="stylesheet" href="css/layouts.css">
+<link rel="icon" href="assets/knight.webp">
+</head>
+<body>
+<!-- quick buttons, always visible -->
+<div id="quick"><button id="qFull" class="sq" title="Fullscreen"></button><button id="qMute" class="sq" title="Mute"></button><button id="qOpt" class="sq" title="Options"></button></div>
+
+<!-- MENU: buttons on the left, no window -->
+<section id="menu" class="screen active wall">
+  <div class="menu-col">
+    <div class="logo">SQUAD<br>CHESS</div>
+    <div id="menuMain" class="menu-panel main">
+      <label class="namefield">Name <input id="name" maxlength="18" placeholder="Hero"></label>
+      <button class="mb go" data-open="pSolo"><i data-ic="r_pvp"></i>Singleplayer</button>
+      <button class="mb" data-open="pMulti"><i data-ic="globe"></i>Multiplayer</button>
+      <button class="mb" id="btnOptions"><i data-ic="gear"></i>Options</button>
+      <button class="mb dim" data-open="pHow"><i data-ic="book"></i>How to play</button>
+    </div>
+
+    <div id="pSolo" class="menu-panel sub">
+      <h2>Singleplayer</h2>
+      <p class="muted">You against bots. No timer.</p>
+      <div class="pick" data-pick="soloSize"><b>Players</b><div class="seg"><button data-v="128" class="on">128</button><button data-v="256">256</button><button data-v="512">512</button><button data-v="1024">1024</button></div></div>
+      <div class="pick" data-pick="soloQual"><b>Length</b><div class="seg"><button data-v="64" class="on">Full</button><button data-v="32">Medium</button><button data-v="16">Quick</button></div></div>
+      <button id="btnSolo" class="mb go"><i data-ic="play"></i>Start</button>
+      <button class="mb dim back"><i data-ic="back"></i>Back</button>
+    </div>
+
+    <div id="pMulti" class="menu-panel sub">
+      <h2>Multiplayer</h2>
+      <div class="pick" data-pick="mpSize"><b>Players</b><div class="seg"><button data-v="128" class="on">128</button><button data-v="256">256</button><button data-v="512">512</button><button data-v="1024">1024</button></div></div>
+      <button id="btnQueue" class="mb go"><i data-ic="t_swift"></i>Quick match</button>
+      <button id="btnCreate" class="mb"><i data-ic="r_team"></i>Create lobby</button>
+      <div class="joinbox"><input id="code" maxlength="4" placeholder="0000" inputmode="numeric"><button id="btnJoin" class="pbtn">Join</button></div>
+      <div id="netStatus" class="muted"></div>
+      <button class="mb dim back"><i data-ic="back"></i>Back</button>
+    </div>
+
+    <div id="pHow" class="menu-panel sub how">
+      <h2>How to play</h2>
+      <ul>
+        <li>Pick your first unit, then one more after each of the first two duels. Then gear, then a <b>boss</b>.</li>
+        <li>4 basic units. Every level has 2 branches. Lv2: a <b>class</b>. Lv3 and Lv4: a <b>trait</b>. Lv5 and Lv6: a <b>mastery</b>.</li>
+        <li>Drop a unit on a unit of the same line to merge (2 copies make Lv2, 4 make Lv3 … 32 make Lv6).</li>
+        <li>3×3 squad: the front column takes most melee hits. Up to 9 units, buy more unit slots in the shop.</li>
+        <li>Neutral duels give gold, a loot chest and a little score. Most score comes from PvP, team and single duels.</li>
+        <li>After qualifying, 4 leagues form. The best of each reach the Championship.</li>
+      </ul>
+      <button class="mb dim back"><i data-ic="back"></i>Back</button>
+    </div>
+  </div>
+</section>
+
+<!-- LOBBY -->
+<section id="lobby" class="screen wall">
+  <div class="menu-col">
+    <div class="menu-panel sub show">
+      <h2 id="lobbyTitle">Lobby</h2>
+      <div id="lobbyCode" class="code"></div>
+      <button id="btnInvite" class="pbtn invite" style="display:none">Copy invite link</button>
+      <div id="lobbySettings"></div>
+      <ul id="lobbyPlayers"></ul>
+      <div id="lobbyInfo" class="muted"></div>
+      <button id="btnStartLobby" class="mb go"><i data-ic="play"></i>Start</button><button id="btnLeave" class="mb dim"><i data-ic="back"></i>Leave</button>
+    </div>
+  </div>
+</section>
+
+<!-- GAME: css/layouts.css places the parts -->
+<section id="game" class="screen">
+  <div id="roundBox" class="panel"></div>
+  <div id="resBox" class="panel"></div>
+  <div id="duelBox" class="panel"></div>
+  <aside id="lead" class="panel"></aside>
+  <main id="stage">
+    <div id="field">
+      <div class="side" id="sqMe"><div class="sqhead" id="sqMeHead"></div><div class="grid" id="board"></div></div>
+      <div class="side foe" id="sqOpp"><div class="sqhead" id="sqOppHead"></div><div class="grid" id="oppBoard"></div></div>
+    </div>
+    <div id="speedBar"></div>
+    <div id="bResult"></div>
+    <div id="picks"></div>
+    <div id="actionBar"></div>
+    <div id="detail"></div>
+  </main>
+  <footer id="dock" class="panel"></footer>
+  <div id="squadView"></div>
+</section>
+
+<!-- END -->
+<section id="end" class="screen wall scroll">
+  <div class="end-wrap">
+    <div class="logo small">TOURNAMENT<br>COMPLETE</div>
+    <div id="endMe" class="panel"></div>
+    <div id="podium"></div>
+    <div class="panel"><h3>Final placements &amp; scores</h3><canvas id="endChart" width="1200" height="420"></canvas><div id="endLegend"></div></div>
+    <div class="panel"><input id="endFilter" placeholder="Search player…"><div id="endTable"></div></div>
+    <button id="btnMenu" class="mb go"><i data-ic="back"></i>Menu</button>
+  </div>
+</section>
+
+<!-- OPTIONS window (quick button, top right) -->
+<div id="optWin" class="modal">
+  <div class="panel win">
+    <button class="xbtn" id="optClose" title="Close"></button>
+    <h2>Options</h2>
+    <label class="opt">Volume <input id="optVol" type="range" min="0" max="100" value="60"></label>
+    <div class="pick" data-pick="optSpeed"><b>Battle speed</b><div class="seg"><button data-v="1">1×</button><button data-v="2" class="on">2×</button><button data-v="4">4×</button></div></div>
+    <label class="opt chk"><input id="optAutoSkip" type="checkbox"> Skip battle animations</label>
+    <button id="btnQuit" class="mb dim"><i data-ic="back"></i><span>Quit</span></button>
+  </div>
+</div>
+<div id="tip"></div>
+<div id="toast"></div>
+<script src="/shared/data.js"></script>
+<script src="/shared/engine.js"></script>
+<script src="js/core.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/net.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/squad.js"></script>
+<script src="js/info.js"></script>
+<script src="js/dock.js"></script>
+<script src="js/picks.js"></script>
+<script src="js/battle.js"></script>
+<script src="js/end.js"></script>
+<script src="js/menu.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
