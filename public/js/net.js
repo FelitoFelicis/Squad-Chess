@@ -3,8 +3,8 @@
 (function () {
   const { $, S } = SC;
   class LocalConn {
-    constructor(size, qual, name) {
-      this.T = new AB.Tournament({ size, qualRounds: qual, humans: [{ id: 'me', name }] });
+    constructor(size, rounds, name) {
+      this.T = new AB.Tournament({ size, rounds, humans: [{ id: 'me', name }] });
       this.T.start();
       this.local = true;
       setTimeout(() => SC.onState(this.T.view('me'), 0, false), 0);

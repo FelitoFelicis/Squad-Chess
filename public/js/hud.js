@@ -80,9 +80,8 @@
       const boss = mt.type === 'boss';
       set(C.DIFFICULTIES.map((d, i) => {
         const g = d.win * (boss ? 2 : 1), lg = d.lose * (boss ? 2 : 1);
-        const rr = Math.min(7, SC.baseRarity(v.round) + d.rarity + (boss ? 2 : 0));
-        const early = v.round < 3, col = early ? '#c98a3a' : SC.RAR(rr).color;
-        const what = early ? 'new unit' : v.round === 3 ? SC.RAR(rr).name + ' gear' : SC.RAR(rr).name + ' loot';
+        const rr = Math.min(4, SC.baseRarity(v) + d.rarity + (boss ? 1 : 0));
+        const col = SC.RAR(rr).color, what = SC.RAR(rr).name + ' loot';
         return `<button class="diffbtn d${i}" data-d="${i}" title="${d.name}: win ${g} gold + ${what}. Lose: ${lg} gold.">
           <span class="dn">${d.name}</span>
           <span class="rw">${SC.gold(g)}<span class="plus">+</span>${SC.chest(col)}</span>

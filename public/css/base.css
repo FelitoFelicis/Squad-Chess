@@ -9,7 +9,7 @@
   --font: 'Pixelify Sans', 'Courier New', monospace;
   --title: 'Press Start 2P', 'Courier New', monospace;
   --num: 'Rubik', 'Segoe UI', system-ui, sans-serif;
-  --cell: clamp(52px, min(calc((100vh - 440px) / 3), calc((100vw - 330px) / 7.4)), 112px);
+  --cell: clamp(60px, min(calc((100vh - 440px) / 2), calc((100vw - 330px) / 5)), 132px);
   --cw: 146px; /* card width */
 }
 * { box-sizing: border-box; }

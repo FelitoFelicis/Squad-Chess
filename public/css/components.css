@@ -40,10 +40,10 @@
 .sqhead { font-family: var(--title); font-size: 10px; color: #fff; text-shadow: 2px 2px 0 var(--edge); white-space: nowrap; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; min-height: 14px; display: flex; align-items: center; gap: 6px; }
 .sqhead .val { font-size: 14px; }
 .side.foe .sqhead { color: #ffc0b0; }
-.grid { display: grid; grid-template-columns: repeat(3, var(--cell)); grid-auto-rows: calc(var(--cell) * .8); gap: 0 8px; padding-top: calc(var(--cell) * .2); }
+.grid { display: grid; grid-template-columns: repeat(2, var(--cell)); grid-auto-rows: calc(var(--cell) * .8); gap: 0 8px; padding-top: calc(var(--cell) * .2); }
 /* team duels: both squads of a side stacked */
 .grid.teams { display: flex; flex-direction: column; gap: 4px; padding-top: 0; }
-.grid.sub { grid-template-columns: repeat(3, calc(var(--cell) * .58)); grid-auto-rows: calc(var(--cell) * .46); gap: 0 4px; padding-top: calc(var(--cell) * .14); }
+.grid.sub { grid-template-columns: repeat(2, calc(var(--cell) * .58)); grid-auto-rows: calc(var(--cell) * .46); gap: 0 4px; padding-top: calc(var(--cell) * .14); }
 .slot { position: relative; isolation: isolate; transition: opacity .2s; }
 /* stone podest sprite under every unit slot */
 .slot::before { content: ''; position: absolute; left: 6%; right: 6%; bottom: 0; aspect-ratio: 80 / 56; z-index: -1; background: url(../assets/pad0.webp) center bottom/contain no-repeat; image-rendering: pixelated; }
@@ -135,25 +135,7 @@
 #speedBar:empty { display: none; }
 
 /* ---------- picks directly on the arena: no window, no backdrop ---------- */
-#picks { display: none; position: absolute; left: 0; right: 0; top: 96px; bottom: 8px; z-index: 16; flex-direction: column; align-items: center; justify-content: center; gap: 12px; pointer-events: none; }
-#stage:has(#picks.show) #bResult { display: none; }
-#picks .pk-res { text-align: center; }
-#picks .pk-res .ban { font-family: var(--title); font-size: 28px; text-shadow: 4px 4px 0 var(--edge); }
-#picks .pk-res .ban.win { color: #8dff6a; } #picks .pk-res .ban.loss { color: var(--bad); }
-#picks .pk-res .sub { display: inline-flex; align-items: center; gap: 10px; background: rgba(12,9,15,.85); border: 3px solid var(--edge); border-radius: 6px; padding: 4px 12px; margin-top: 6px; font-size: 20px; color: #fff; }
-#picks.show { display: flex; }
-#picks > * { pointer-events: auto; }
-#picks .pk-title { font-family: var(--title); font-size: 15px; color: #fff; text-shadow: 3px 3px 0 var(--edge), -1px -1px 0 var(--edge); text-align: center; display: flex; align-items: center; gap: 8px; }
-#picks .pk-title .ico { width: 28px; height: 28px; }
-#picks .pk-cards { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
-#picks .card { --cw: 184px; box-shadow: inset 0 0 0 3px var(--rc), 0 6px 0 rgba(0,0,0,.5), 0 10px 24px rgba(0,0,0,.55); }
-#picks .pk-extra { display: flex; gap: 10px; }
-#picks .card .art { width: 96px; height: 96px; flex-basis: 96px; }
-#picks .card .art .ico.big { width: 64px; height: 64px; }
-#picks .card .nm { font-size: 17px; }
-#picks .card .ds { font-size: 13px; }
-#picks .pk-extra:empty { display: none; }
-#picks.target { top: auto; bottom: 3%; }
+body:has(#squadView.picking) #bResult { display: none; }
 #bResult { position: absolute; left: 50%; top: 4%; transform: translateX(-50%); z-index: 15; text-align: center; display: none; pointer-events: none; }
 #bResult.show { display: block; }
 #bResult .ban { font-family: var(--title); font-size: 34px; text-shadow: 4px 4px 0 var(--edge); }
@@ -220,15 +202,6 @@
 .hintbar { background: rgba(12,9,15,.88); border: 3px solid var(--edge); border-radius: 6px; padding: 8px 14px; font-size: 16px; color: #fff; }
 
 /* picks: event subtitle and item picker */
-#picks .pk-title { flex-wrap: wrap; justify-content: center; }
-#picks .pk-sub { width: 100%; font-family: var(--font); font-size: 15px; color: #e8dff0; text-shadow: 2px 2px 0 var(--edge); }
-#picks .pk-extra { flex-direction: column; align-items: center; }
-.pk-items { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; max-width: 80%; }
-.pk-iu { display: flex; align-items: center; gap: 6px; background: rgba(12,9,15,.85); border: 3px solid var(--edge); border-radius: 6px; padding: 4px 8px 4px 4px; }
-.pk-iu > .spr { position: relative; inset: auto; width: 40px; height: 40px; flex: 0 0 40px; }
-.pk-it { display: inline-flex; align-items: center; gap: 4px; background: #120c18; border: 2px solid var(--edge); box-shadow: inset 0 0 0 2px var(--rc); border-radius: 4px; padding: 3px 8px; font-size: 14px; }
-.pk-it:hover { filter: brightness(1.3); }
-.pk-it .ico { width: 20px; height: 20px; }
 
 /* ---------- shop dock: Units | Items | Reroll + Squad ---------- */
 .shop-sec { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -323,3 +296,34 @@
 .tset { margin-top: 6px; padding-top: 5px; border-top: 2px solid rgba(255,255,255,.12); font-size: 13px; }
 .tset .fxs { justify-content: flex-start; margin-top: 2px; }
 .float.miss { color: #d8e6ff; font-size: 13px; }
+
+/* ---------- overhaul: picks in the squad view, selected unit, set dots, Lv6 glow ---------- */
+#squadView .pk-res { align-self: center; text-align: center; }
+#squadView .pk-res .ban { font-family: var(--title); font-size: 24px; text-shadow: 4px 4px 0 var(--edge); }
+#squadView .pk-res .ban.win { color: #8dff6a; } #squadView .pk-res .ban.loss { color: var(--bad); }
+#squadView .pk-res .sub { display: inline-flex; align-items: center; gap: 10px; background: rgba(12,9,15,.85); border: 3px solid var(--edge); border-radius: 6px; padding: 4px 12px; margin-left: 10px; font-size: 18px; color: #fff; }
+.sv-opts { align-self: center; display: flex; gap: 14px; align-items: center; padding-bottom: 14px; }
+.sv-opts .card { --cw: 170px; cursor: pointer; box-shadow: inset 0 0 0 3px var(--rc), 0 6px 0 rgba(0,0,0,.5); }
+.sv-opts .card.chosen { outline: 3px solid #ffe680; outline-offset: 2px; transform: translateY(-4px); }
+.sv-extra { display: flex; flex-direction: column; gap: 8px; }
+.sv-row .dcard.sel { box-shadow: inset 0 0 0 3px #ffe680, 0 6px 16px rgba(0,0,0,.5); }
+.sv-row .dcard[data-selunit] { cursor: pointer; }
+.icard.pickable { cursor: pointer; animation: pulseb 1s steps(2) infinite; }
+.icard.pickable:hover { filter: brightness(1.4); }
+.icard.blocked { opacity: .4; }
+.card.off { filter: grayscale(1) brightness(.6); cursor: not-allowed; }
+.card.off:hover { transform: none; filter: grayscale(1) brightness(.6); }
+.setn { display: inline-flex; align-items: center; gap: 5px; }
+.dots { display: inline-flex; gap: 3px; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: #4a4252; box-shadow: 0 0 0 1px #0008; }
+.dots i.on { background: #ffe680; box-shadow: 0 0 0 1px #0008, 0 0 4px #ffe680; }
+.dots i.new { background: #8dff6a; }
+.shop-sec h4 .for { font-family: var(--font); font-size: 13px; color: #fff; letter-spacing: 0; margin-left: 10px; display: inline-flex; align-items: center; gap: 4px; }
+.shop-sec h4 .for .spr { position: relative; inset: auto; display: inline-block; width: 22px; height: 22px; }
+.card .ds.tags { color: #bfe0ff; }
+.spr.glow { filter: drop-shadow(0 0 2px #ffd23f) drop-shadow(0 0 5px #ff9d2e); animation: glowp 1.4s ease-in-out infinite; }
+@keyframes glowp { 50% { filter: drop-shadow(0 0 3px #fff3a0) drop-shadow(0 0 8px #ffb02e); } }
+.unit.sel .spr.glow { filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 0 5px #ff9d2e); }
+#squadView.picking { bottom: 14px; }
+body:has(#squadView.picking) #dock { filter: brightness(.25) blur(1px); pointer-events: none; }
+.card .ds.abt { font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }

@@ -54,9 +54,9 @@
   SC.$$('[data-pick="optSpeed"] button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(store.abSpeed || 2)));
 
   $('#name').value = store.abName || '';
-  $('#btnSolo').onclick = () => { SC.sfx('ready'); S.conn = new SC.LocalConn(pickVal('soloSize'), pickVal('soloQual'), SC.myName()); };
+  $('#btnSolo').onclick = () => { SC.sfx('ready'); S.conn = new SC.LocalConn(pickVal('soloSize'), pickVal('soloLen'), SC.myName()); };
   $('#btnQueue').onclick = () => SC.net((c) => c.send({ t: 'queue', size: pickVal('mpSize') }));
-  $('#btnCreate').onclick = () => SC.net((c) => c.send({ t: 'createLobby', size: pickVal('mpSize'), qual: 64 }));
+  $('#btnCreate').onclick = () => SC.net((c) => c.send({ t: 'createLobby', size: pickVal('mpSize'), rounds: C.DEFAULT_LENGTH }));
   $('#btnJoin').onclick = () => { const code = $('#code').value.trim(); if (!/^\d{4}$/.test(code)) return SC.toast('Enter the 4-digit room code'); SC.net((c) => c.send({ t: 'joinLobby', code })); };
   $('#btnLeave').onclick = () => { if (S.conn) S.conn.leave(); if (location.hash) history.replaceState(null, '', location.pathname + location.search); SC.show('menu'); };
   $('#btnStartLobby').onclick = () => S.conn.send({ t: 'startLobby' });
@@ -85,9 +85,9 @@
     $('#lobbyPlayers').innerHTML = m.players.map((p) => `<li>${esc(p.name)}${p.token === 'host' ? ' <span class="badge CH">HOST</span>' : ''}</li>`).join('');
     const host = m.isHost && m.kind === 'lobby';
     $('#lobbySettings').innerHTML = host
-      ? `<div class="row">Size <select id="lsSize">${C.SIZES.map((s) => `<option ${s === m.size ? 'selected' : ''}>${s}</option>`).join('')}</select> Qualifying <select id="lsQual">${[64, 32, 16].map((s) => `<option ${s === m.qual ? 'selected' : ''}>${s}</option>`).join('')}</select></div>`
-      : `<div class="muted">${m.size} players · ${m.qual} qualifying rounds</div>`;
-    if (host) $('#lsSize').onchange = $('#lsQual').onchange = () => S.conn.send({ t: 'lobbySettings', size: +$('#lsSize').value, qual: +$('#lsQual').value });
+      ? `<div class="row">Size <select id="lsSize">${C.SIZES.map((s) => `<option ${s === m.size ? 'selected' : ''}>${s}</option>`).join('')}</select> Rounds <select id="lsLen">${C.LENGTHS.map((s) => `<option ${s === m.rounds ? 'selected' : ''}>${s}</option>`).join('')}</select></div>`
+      : `<div class="muted">${m.size} players · ${m.rounds} rounds</div>`;
+    if (host) $('#lsSize').onchange = $('#lsLen').onchange = () => S.conn.send({ t: 'lobbySettings', size: +$('#lsSize').value, rounds: +$('#lsLen').value });
     $('#btnStartLobby').style.display = host ? '' : 'none';
     clearInterval(lobbyTimer);
     const info = () => {

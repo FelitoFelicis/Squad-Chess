@@ -1,6 +1,6 @@
 /* Squad Chess client — core: shared state and tiny helpers.
    Every other file in js/ adds its functions to the global SC object.
-   Load order: core, icons, ui, audio, net, hud, squad, dock, picks, battle, end, menu, main. */
+   Load order: core, icons, ui, audio, net, hud, squad, info, dock, picks, battle, end, menu, main. */
 /* global AB */
 window.SC = (function () {
   const SC = {};
@@ -19,14 +19,14 @@ window.SC = (function () {
     conn: null,            // LocalConn | NetConn | RoomConn
     view: null,            // latest tournament view for this player
     deadline: 0, clockOffset: 0,
-    selected: null,        // uid of the unit whose detail panel is open
+    selected: null,        // uid of the selected unit: the shop buys for it (there is always one)
+    detail: false,         // info window of the selected unit open
     lastReplayRound: 0, lastEvent: null,
     simulating: false,     // local round is being resolved
     battle: null,          // running/finished replay, null when preparing
     squadView: false,      // all unit info windows side by side (Squad button)
-    upDismissed: new Set(),// level-up choices postponed with "Later"
-    upUid: null,           // unit whose level-up choice is open
-    target: null,          // click-to-pick mode: { need: 'unit'|'item', title, pick }
+    target: null,          // explicit pick (see picks.js), e.g. the item a new item replaces
+    pickSel: null, pickKey: '', // chosen offer of the open loot / event pick
     lastNotice: 0,         // last engine notice shown as a toast
     awaitPick: false,      // a pick was sent, wait for the next state
     speed: +(store.abSpeed || 2),

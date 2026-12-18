@@ -47,7 +47,7 @@
 #speedBar { top: auto; bottom: 12px; right: 12px; }
 #detail { top: 100px; }
 #bResult { top: 15%; }
-:root { --cell: clamp(52px, min(calc((100vh - 510px) / 3), calc((100vw - 780px) / 6.4)), 112px); }
+:root { --cell: clamp(60px, min(calc((100vh - 510px) / 2), calc((100vw - 780px) / 4.6)), 132px); }
 .diffbtn { width: 128px; }
 
 @media (max-height: 780px) {

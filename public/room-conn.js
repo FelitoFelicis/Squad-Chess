@@ -80,7 +80,7 @@
       const h = this.lobbyHost(); const me = this.myPeer();
       if (!h) return;
       const w = this.waiting().sort((a, b) => a.presence.t - b.presence.t).slice(0, C.MAX_HUMANS);
-      this.handle({ t: 'lobby', kind: this.mode, code: this.code, size: +h.presence.size || 128, qual: +h.presence.qual || 64, isHost: h.peer === me,
+      this.handle({ t: 'lobby', kind: this.mode, code: this.code, size: +h.presence.size || 128, rounds: +h.presence.rounds || C.DEFAULT_LENGTH, isHost: h.peer === me,
         players: w.map((p) => ({ name: String(p.presence.name).slice(0, 18), token: p.peer === h.peer ? 'host' : '' })),
         startAt: this.mode === 'queue' ? h.presence.t + C.QUEUE_WAIT * 1000 : 0, max: C.MAX_HUMANS });
     }
@@ -100,20 +100,20 @@
         case 'queue': {
           const size = C.SIZES.includes(+m.size) ? +m.size : 128;
           this.mode = 'queue'; this.code = null; this.joinedAt = Date.now();
-          if (await this.joinNamed('ab-q-' + size, { mode: 'queue', size, qual: C.QUAL_ROUNDS })) { this.mode = 'queue'; this.joinedAt = Date.now(); }
+          if (await this.joinNamed('ab-q-' + size, { mode: 'queue', size, rounds: C.DEFAULT_LENGTH })) { this.mode = 'queue'; this.joinedAt = Date.now(); }
           break;
         }
         case 'createLobby': {
           const code = String(1000 + Math.floor(Math.random() * 9000));
-          if (await this.joinNamed('ab-l-' + code, { mode: 'lobby', host: true, size: +m.size || 128, qual: +m.qual || 64 })) { this.mode = 'lobby'; this.code = code; this.joinedAt = Date.now(); this.renderLobby(); }
+          if (await this.joinNamed('ab-l-' + code, { mode: 'lobby', host: true, size: +m.size || 128, rounds: +m.rounds || C.DEFAULT_LENGTH })) { this.mode = 'lobby'; this.code = code; this.joinedAt = Date.now(); this.renderLobby(); }
           break;
         }
         case 'joinLobby': {
           const code = String(m.code).replace(/\D/g, '').slice(0, 4);
-          if (await this.joinNamed('ab-l-' + code, { mode: 'lobby' })) { this.mode = 'lobby'; this.code = code; this.joinedAt = Date.now(); this.handle({ t: 'lobby', kind: 'lobby', code, size: 0, qual: 0, isHost: false, players: [], startAt: 0, max: C.MAX_HUMANS }); }
+          if (await this.joinNamed('ab-l-' + code, { mode: 'lobby' })) { this.mode = 'lobby'; this.code = code; this.joinedAt = Date.now(); this.handle({ t: 'lobby', kind: 'lobby', code, size: 0, rounds: 0, isHost: false, players: [], startAt: 0, max: C.MAX_HUMANS }); }
           break;
         }
-        case 'lobbySettings': if (this.pres && this.pres.host) { await this.setPres({ size: +m.size, qual: +m.qual }); this.renderLobby(); } break;
+        case 'lobbySettings': if (this.pres && this.pres.host) { await this.setPres({ size: +m.size, rounds: +m.rounds }); this.renderLobby(); } break;
         case 'startLobby': { const h = this.lobbyHost(); if (h && h.peer === this.myPeer()) this.startGame(); break; }
         case 'leave': await this.leaveNamed(); this.handle({ t: 'left' }); break;
       }
@@ -125,11 +125,11 @@
       if (this.g) return;
       const me = this.myPeer(); const h = this.lobbyHost();
       const roster = this.waiting().sort((a, b) => a.presence.t - b.presence.t).slice(0, C.MAX_HUMANS).map((p) => [p.peer, String(p.presence.name).slice(0, 18)]);
-      const size = +h.presence.size || 128, qual = +h.presence.qual || 64;
+      const size = +h.presence.size || 128, rounds = +h.presence.rounds || C.DEFAULT_LENGTH;
       this.g = Math.random().toString(36).slice(2, 10); this.host = true; this.hostPeer = me; this.joinedAt = Date.now();
       this.setPres({ g: this.g });
-      this.emit('start', { g: this.g, size, qual, roster });
-      this.T = new AB.Tournament({ size, qualRounds: qual, humans: roster.map(([id, name]) => ({ id, name })) });
+      this.emit('start', { g: this.g, size, rounds, roster });
+      this.T = new AB.Tournament({ size, rounds, humans: roster.map(([id, name]) => ({ id, name })) });
       this.T.start();
       this.newDeadline(); this.pushStates();
     }

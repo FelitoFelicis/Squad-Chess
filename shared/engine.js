@@ -21,36 +21,22 @@
   AB.rngFrom = rngFrom;
 
   // ---------- Unit stats ----------
-  // 3x3 squad: local index l = pos % 9, column = floor(l / 3) (0 front, 1 middle, 2 back), lane = l % 3.
-  const colOf = (pos) => (pos >= 1000 ? 1 : Math.floor((pos % 9) / 3));
-  const isFront = (pos) => pos < 1000 && colOf(pos) === 0;
+  // 2x2 squad: local index l = pos % 4, column = floor(l / 2) (0 front, 1 back), lane = l % 2.
+  // Summons that find no free pad stand off-grid (pos >= 1000) in front.
+  const BOARD = 4;
+  const colOf = (pos) => (pos >= 1000 ? 0 : Math.floor((pos % BOARD) / 2));
+  const isFront = (pos) => colOf(pos) === 0;
   AB.isFront = isFront; AB.colOf = colOf;
-  AB.BOARD = 9;
+  AB.BOARD = BOARD;
 
   function baseDef(type) { return AB.UNITS[type] || AB.MONSTERS[type] || AB.TOKENS[type]; }
   AB.baseDef = baseDef;
 
-  const RM = (r) => (AB.RARITIES[r | 0] || AB.RARITIES[0]).mult;
-  AB.RM = RM;
   function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
   AB.hashStr = hashStr;
-  const MASTERY_BY_ID = {};
-  for (const L in AB.MASTERIES) for (const m of AB.MASTERIES[L]) MASTERY_BY_ID[m.id] = m;
-  AB.upgradeDef = (id) => AB.TRAITS[id] || MASTERY_BY_ID[id] || null;
-  AB.lineOf = (type) => (AB.UNITS[type] ? AB.UNITS[type].base : type);
-  // Unit tree: 2 branches at every level. Lv2 = the base's 2 classes, Lv3/Lv4 = the class's 2 traits (AB.TREES), Lv5/Lv6 = 2 masteries.
-  AB.upgradeOptions = function (u, L) {
-    const b = AB.UNITS[u.type]; if (!b) return [];
-    if (L === 2) {
-      if (b.tier !== 1) return [];
-      return b.classes.map((id) => { const c = AB.UNITS[id]; return { kind: 'class', id, name: c.name, desc: c.abilities.map((a) => a.desc).join(' ') }; });
-    }
-    if (L === 3 || L === 4) {
-      const tree = AB.TREES[u.type] || AB.TREES.DEFAULT;
-      return tree[L].filter((k) => !(u.traits || []).includes(k)).map((id) => Object.assign({ kind: 'trait', id }, AB.TRAITS[id]));
-    }
-    return (AB.MASTERIES[L] || []).map((m) => Object.assign({ kind: 'mastery' }, m));
-  };
+  AB.lineOf = (type) => (AB.UNITS[type] && AB.UNITS[type].line) || null;
+  // Unit tree: the units this one can evolve into (next level).
+  AB.upgradeOptions = (u) => (AB.UNITS[u.type] ? AB.UNITS[u.type].next.slice() : []);
   // Item set bonus of one unit: { setId: { n, fx } } for sets with 2+ different pieces.
   function unitSets(unit) {
     const have = {};
@@ -63,25 +49,26 @@
   // Squad synergies: units of each base line on the field. { line: { n, tier (0|2|4), fx } }
   function squadSynergy(p) {
     const cnt = {};
-    if (p && p.board) for (const u of p.board) if (u && AB.UNITS[u.type]) { const l = AB.lineOf(u.type); cnt[l] = (cnt[l] || 0) + 1; }
+    if (p && p.board) for (const u of p.board) { const l = u && AB.lineOf(u.type); if (l) cnt[l] = (cnt[l] || 0) + 1; }
     const out = {};
     for (const l in cnt) { const n = cnt[l], tier = n >= 4 ? 4 : n >= 2 ? 2 : 0; out[l] = { n, tier, fx: tier ? AB.SYNERGIES[l][tier] : null }; }
     return out;
   }
   AB.squadSynergy = squadSynergy;
-  // Items a unit can carry: its level + Satchel slots.
+  // Items a unit can carry: level slots + Satchels. Each item at most once per unit.
   AB.itemCap = (u) => C.ITEM_SLOTS_BASE + C.ITEM_SLOTS_PER_LVL * (u.lvl - 1) + (u.bonusSlots || 0); // Lv1 3, Lv2 5, ...
-  AB.canEquip = (u, it) => u.items.length < AB.itemCap(u) || u.items.some((o) => o.id === it.id && (o.r | 0) === (it.r | 0) && o.lvl + (it.lvl || 1) <= C.ITEM_MAX_LEVEL);
-  // Gold for selling a unit (making room, Soul Contract).
-  AB.sellValue = (u) => Math.max(1, Math.floor(3 * (u.copies || Math.pow(2, u.lvl - 1)) * C.SELL_REFUND));
+  AB.hasItem = (u, id) => u.items.some((o) => o.id === id);
+  AB.isFull = (u) => u.items.length >= AB.itemCap(u);
+  // A unit can take an item it doesn't carry yet. With all slots used, the new item replaces one of its items.
+  AB.canEquip = (u, it) => !AB.hasItem(u, it.id);
   // Banner auras of every item carried by a unit on the field: { all, front, back } effect sums.
   function squadAura(p) {
     const A = { all: {}, front: {}, back: {} };
     if (!p || !p.board) return A;
     for (const u of p.board) if (u) for (const it of u.items || []) {
       const d = AB.ITEMS[it.id]; if (!d || !d.aura) continue;
-      const m = it.lvl * RM(it.r), T = A[d.row || 'all'];
-      for (const k in d.aura) T[k] = (T[k] || 0) + d.aura[k] * m;
+      const T = A[d.row || 'all'];
+      for (const k in d.aura) T[k] = (T[k] || 0) + d.aura[k];
     }
     return A;
   }
@@ -97,30 +84,30 @@
       hp: b.hp * f, atk: b.atk * f, arm: b.arm + 2 * L, agi: b.agi + 4 * L, crit: b.crit + 0.02 * L,
       critDmg: b.critDmg != null ? b.critDmg : C.CRIT_BONUS,
       lifesteal: 0, burnOnHit: 0, poisonOnHit: b.poisonOnHit || 0, thorns: 0, armorPen: b.armorPen || 0,
-      startShield: 0, goldPerBattle: (b.goldPerBattle || 0) * unit.lvl,
+      startShield: 0, goldPerBattle: 0,
       dodge: 0, potion: 0, revive: 0, execute: 0, quick: 0, haste: 0,
-      abilities: b.abilities || [], abilityMult: 1 + 0.25 * L,
+      abilities: (b.abilities || []).slice(), abilityMult: 1 + 0.25 * L,
     };
-    let hpM = 1, atkM = 1, agiM = 1, ascend = false;
+    let hpM = 1, atkM = 1, agiM = 1;
     const add = (fx, m) => {
       for (const k in fx) {
         const v = fx[k] * (m || 1);
         if (k === 'hpPct') hpM += v; else if (k === 'atkPct') atkM += v; else if (k === 'agiPct') agiM += v;
-        else if (k === 'abilityPct') s.abilityMult += v; else if (k === 'ascend') ascend = true;
+        else if (k === 'abilityPct') s.abilityMult += v;
         else if (k !== 'regen') s[k] = (s[k] || 0) + v;
       }
     };
-    for (const id of unit.traits || []) { const d = AB.upgradeDef(id); if (d) add(d.fx); }
-    for (const it of unit.items || []) { const d = AB.ITEMS[it.id]; if (d && d.per) add(d.per, it.lvl * RM(it.r)); }
+    if (b.fx) add(b.fx);
+    for (const it of unit.items || []) { const d = AB.ITEMS[it.id]; if (!d) continue; if (d.per) add(d.per); if (d.abil) s.abilities.push(...d.abil); }
     for (const id of unit.perks || []) { const d = AB.PERKS[id]; if (d) add(d.per, 1); }
     const sets = unitSets(unit); for (const k in sets) add(sets[k].fx);
-    if (pos != null && pos < 1000 && AB.UNITS[unit.type]) { const syn = squadSynergy(player)[AB.lineOf(unit.type)]; if (syn && syn.fx) add(syn.fx); }
+    if (pos != null && pos < 1000 && AB.lineOf(unit.type)) { const syn = squadSynergy(player)[AB.lineOf(unit.type)]; if (syn && syn.fx) add(syn.fx); }
     const A = squadAura(player);
     add(A.all);
-    if (pos != null && pos < 1000) add(isFront(pos) ? A.front : colOf(pos) === 2 ? A.back : {});
+    if (pos != null && pos < 1000) add(isFront(pos) ? A.front : A.back);
     s.hp *= hpM; s.atk *= atkM; s.agi *= agiM;
     for (const k in AB.FX_CAP) s[k] = Math.min(s[k] || 0, AB.FX_CAP[k]);
-    const speed = (1 - s.haste) * (ascend ? 0.72 : 1); // ability haste and the Ascension mastery
+    const speed = 1 - s.haste; // ability haste
     if (speed < 1) s.abilities = s.abilities.map((a) => Object.assign({}, a, a.n ? { n: Math.max(1, Math.round(a.n * speed)) } : {}, a.every ? { every: a.every * speed } : {}));
     s.hp = Math.round(s.hp); s.atk = Math.round(s.atk * 10) / 10; s.arm = Math.round(s.arm); s.agi = Math.round(s.agi);
     return s;
@@ -130,7 +117,7 @@
   function specPower(list) {
     let dps = 0, ehp = 0;
     for (const s of list) {
-      const abil = (s.abilities.length ? 0.35 : 0) * s.abilityMult;
+      const abil = Math.min(1.6, 0.3 * s.abilities.length) * s.abilityMult; // abilities, summons and buffs add a lot
       dps += s.atk * s.agi / 100 * (1 + s.crit * s.critDmg) * (1 + abil + s.burnOnHit + s.poisonOnHit + s.lifesteal);
       ehp += (s.hp * (1 + s.startShield)) * (1 + s.arm / 50) * (1 + s.thorns);
     }
@@ -144,7 +131,7 @@
 
   // Expected power of an average player at round r (keeps neutrals from being farmed by weak teams)
   const OPEN = () => C.BOSS_ROUND; // opening rounds scale purely to the player's own power
-  function curvePower(r) { return 75 * Math.pow(1 + Math.max(0, r - OPEN()) / 6, 1.15); }
+  function curvePower(r) { return 380 * Math.pow(1 + Math.max(0, r - OPEN()) / 8, 1.15); }
   AB.curvePower = curvePower;
   function neutralTarget(r, myPower, d, boss) {
     const base = r <= OPEN() ? Math.max(10, myPower) : Math.max(curvePower(r) * 0.8, myPower);
@@ -189,12 +176,8 @@
     }
     function neighbours(c) {
       if (c.pos >= 1000) return [];
-      const base = c.pos - (c.pos % 9), l = c.pos % 9, col = Math.floor(l / 3), lane = l % 3;
-      const ps = [];
-      if (lane > 0) ps.push(base + col * 3 + lane - 1);
-      if (lane < 2) ps.push(base + col * 3 + lane + 1);
-      if (col > 0) ps.push(base + (col - 1) * 3 + lane);
-      if (col < 2) ps.push(base + (col + 1) * 3 + lane);
+      const base = c.pos - (c.pos % BOARD), l = c.pos % BOARD, col = Math.floor(l / 2), lane = l % 2;
+      const ps = [base + col * 2 + (1 - lane), base + (1 - col) * 2 + lane];
       return alive(c.side).filter((o) => ps.includes(o.pos));
     }
     function pickTarget(c, mode) {
@@ -336,10 +319,10 @@
         const tk = AB.TOKENS[e.token];
         const f = 1 + 0.55 * (c.lvl - 1);
         const used = new Set(alliesOf(c).map((x) => x.pos));
-        const grp = c.pos < 1000 ? c.pos - (c.pos % 9) : 0;
-        let pos = [1, 0, 2, 4, 3, 5, 7, 6, 8].map((x) => x + grp).find((p) => !used.has(p));
+        const grp = c.pos < 1000 ? c.pos - (c.pos % BOARD) : 0;
+        let pos = [0, 1, 2, 3].map((x) => x + grp).find((p) => !used.has(p));
         if (pos == null) pos = 1000 + all.length;
-        const spec = Object.assign({}, tk, { type: e.token, lvl: c.lvl, hp: tk.hp * f, atk: tk.atk * f, arm: tk.arm + c.lvl, agi: tk.agi, crit: tk.crit, critDmg: C.CRIT_BONUS, lifesteal: 0, burnOnHit: 0, poisonOnHit: 0, thorns: 0, armorPen: 0, startShield: 0, abilities: [], abilityMult: 1 });
+        const spec = Object.assign({}, tk, { type: e.token, lvl: c.lvl, hp: tk.hp * f, atk: tk.atk * f, arm: tk.arm + c.lvl, agi: tk.agi, crit: tk.crit, critDmg: C.CRIT_BONUS, lifesteal: 0, burnOnHit: 0, poisonOnHit: tk.poisonOnHit || 0, thorns: 0, armorPen: 0, startShield: 0, abilities: [], abilityMult: 1 });
         const u = add(c.side, spec, pos, c.owner, true);
         ev({ e: 'summon', s: c.id, u: snapshot(u) });
       }
@@ -413,14 +396,14 @@
   AB.isNeutralType = isNeutralType;
 
   class Tournament {
+    // opts: size, seed, humans, rounds (game length 30/60/90; qualifying/league/final rounds follow from it)
     constructor(opts) {
       this.size = opts.size;
       this.seed = opts.seed || Math.floor(Math.random() * 1e9);
       this.rng = rngFrom(this.seed);
-      this.Q = opts.qualRounds || C.QUAL_ROUNDS;
-      this.L = opts.leagueRounds != null ? opts.leagueRounds : C.LEAGUE_ROUNDS;
-      this.F = opts.finalRounds != null ? opts.finalRounds : C.FINAL_ROUNDS;
-      this.total = this.Q + this.L + this.F;
+      const sp = AB.lengthSplit(opts.rounds);
+      this.Q = sp.Q; this.L = sp.L; this.F = sp.F;
+      this.total = sp.total;
       this.round = 0;
       this.uidc = 1;
       this.ended = false;
@@ -434,36 +417,20 @@
       }
       this.byId = new Map(this.players.map((p) => [p.id, p]));
     }
+    // Every squad starts with BOARD peasants and an item pick.
     addPlayer(id, name, human) {
       const p = {
         id, name, human, bot: !human, skill: 0.45 + this.rng() * 0.9,
-        gold: C.START_GOLD, score: 0, phasePts: 0, slots: C.START_SLOTS,
-        board: Array(9).fill(null),
+        gold: C.START_GOLD, score: 0, phasePts: 0,
+        board: Array.from({ length: BOARD }, () => this.newUnit(C.START_UNIT)),
         shop: null, pendingReward: null, pendingEvent: null, notice: null, difficulty: 1, champion: null, ready: false,
         league: null, champ: false, wins: 0, losses: 0, history: [], last: null, match: null,
       };
-      // Opening: the squad starts empty, first unit is picked from a reward dialogue.
-      p.pendingReward = this.genReward(p, 0, 'units');
+      p.pendingReward = this.genReward(p, 0);
       this.players.push(p);
       return p;
     }
-    newUnit(type, lvl) {
-      lvl = lvl || 1;
-      const u = { uid: 'u' + this.uidc++, type, lvl, copies: Math.pow(2, lvl - 1), items: [], traits: [], perks: [], pend: [] };
-      for (let L = 2; L <= lvl; L++) u.pend.push(L);
-      return u;
-    }
-    // A ready-made unit of a basic line at lvl: its class and traits are rolled now, so offers show what you get.
-    rollUnit(base, lvl) {
-      const u = this.newUnit(base, 1);
-      for (let L = 2; L <= lvl; L++) { u.lvl = L; const opts = AB.upgradeOptions(u, L); if (opts.length) this.applyChoice(u, this.rng.pick(opts)); }
-      return { kind: 'unit', type: u.type, lvl: u.lvl, traits: u.traits };
-    }
-    unitFromOffer(o) {
-      const u = this.newUnit(o.type, o.lvl);
-      if (o.traits) { u.traits = o.traits.slice(); u.pend = []; }
-      return u;
-    }
+    newUnit(type) { return { uid: 'u' + this.uidc++, type, lvl: AB.UNITS[type].lvl, items: [], perks: [] }; }
     phaseOf(r) { return r <= this.Q ? 'qual' : r <= this.Q + this.L ? 'league' : 'final'; }
     typeOf(r) {
       const B = C.BOSS_ROUND;
@@ -523,71 +490,55 @@
     }
 
     // ---- shop & rewards ----
-    baseRarity(r) { return Math.min(5, Math.floor(r / C.RARITY_ROUND_STEP)); }
-    rollRarity(r) { let x = this.baseRarity(r); const q = this.rng(); if (q < 0.2) x++; else if (q < 0.4) x--; return Math.max(0, Math.min(7, x)); }
-    unitCost(type, lvl) { return 3 * Math.pow(2, (lvl || 1) - 1); }
-    itemCost(id, r) { return Math.round(AB.ITEMS[id].cost * (1 + 0.5 * r)); }
-    evolveCost(u) { return Math.max(2, C.EVOLVE_COST_PER_LEVEL * u.lvl); }
-    randomItem(r) { return { id: this.rng.pick(Object.keys(AB.ITEMS)), lvl: 1, r: Math.max(0, Math.min(7, r)) }; }
-    // Shop: SHOP_UNITS unit slots (evolves of owned units first, then new units), SHOP_ITEMS item slots
-    // (items sorted by price, +1 slot, Soul Contract). Never two of the same offer. Banners are rarer.
+    // Item tier of round r: rises from Common to Legendary over the game.
+    baseRarity(r) { return Math.max(0, Math.min(4, Math.floor(5 * (r - 1) / this.total))); }
+    // Rarity of one shop offer: around the tier, sometimes one lower or higher.
+    rollRarity(r) { let x = this.baseRarity(r); const q = this.rng(); if (q < 0.22) x++; else if (q < 0.5) x--; return Math.max(0, Math.min(4, x)); }
+    itemsOf(r) { return Object.keys(AB.ITEMS).filter((id) => AB.ITEMS[id].r === r); }
+    randomItem(r) { r = Math.max(0, Math.min(4, r)); return { id: this.rng.pick(this.itemsOf(r)) }; }
+    evolveCost(u) { return C.EVOLVE_COST[u.lvl] || 99; }
+    // Shop: SHOP_UNITS evolve offers (a unit of yours + the branch it evolves into), SHOP_ITEMS item places
+    // (0..SHOP_PERKS_MAX of them perks / Satchel). Items sorted by price, never twice, banners rarer.
     genShop(p) {
       const r = this.round, rng = this.rng, units = [], items = [];
-      const evolvable = rng.shuffle(this.allUnits(p).filter((u) => u.lvl < C.MAX_LEVEL && !(u.pend && u.pend.length)));
-      const bases = rng.shuffle(AB.BASES.slice());
-      for (let i = 0; i < C.SHOP_UNITS; i++) {
-        if (evolvable.length && rng() < C.SHOP_EVOLVE_CHANCE) {
-          const u = evolvable.pop(), opts = AB.upgradeOptions(u, u.lvl + 1);
-          if (opts.length) {
-            const o = rng.pick(opts);
-            units.push({ kind: 'evolve', uid: u.uid, type: u.type, lvl: u.lvl, up: { kind: o.kind, id: o.id }, cost: this.evolveCost(u) });
-            continue;
-          }
-        }
-        const type = bases.pop(), lvl = r > 24 && rng() < Math.min(0.35, (r - 24) / 80) ? 2 : 1;
-        units.push(Object.assign(this.rollUnit(type, lvl), { cost: this.unitCost(type, lvl) }));
+      const evolvable = rng.shuffle(this.allUnits(p).filter((u) => AB.upgradeOptions(u).length));
+      for (let i = 0; i < C.SHOP_UNITS && evolvable.length; i++) {
+        const u = evolvable[i % evolvable.length], to = rng.pick(AB.upgradeOptions(u));
+        if (units.some((o) => o.uid === u.uid && o.to === to)) continue;
+        units.push({ kind: 'evolve', uid: u.uid, type: u.type, lvl: u.lvl, to, cost: this.evolveCost(u) });
       }
-      units.sort((a, b) => (a.kind === 'evolve' ? 0 : 1) - (b.kind === 'evolve' ? 0 : 1));
-      const pool = Object.keys(AB.ITEMS).map((id) => ({ id, w: AB.ITEMS[id].banner ? C.SHOP_BANNER_WEIGHT : 1 }));
-      // perk places (0..SHOP_PERKS_MAX): Unit Slot first if it rolls, then Satchel, then perks (no duplicates)
-      const perks = [], perkIds = rng.shuffle(Object.keys(AB.PERKS)), hasUnits = this.allUnits(p).length > 0;
+      const perks = [], perkIds = rng.shuffle(Object.keys(AB.PERKS));
       const np = rng.int(C.SHOP_PERKS_MAX + 1);
-      if (np && p.slots < C.MAX_SLOTS && rng() < C.SHOP_SLOT_CHANCE) perks.push({ kind: 'slot', cost: C.SLOT_COST[p.slots + 1] });
-      if (perks.length < np && hasUnits && rng() < C.SHOP_POUCH_CHANCE) perks.push({ kind: 'pouch', cost: C.POUCH_COST });
-      while (perks.length < np && hasUnits) { const id = perkIds.pop(); perks.push({ kind: 'perk', id, cost: AB.PERKS[id].cost }); }
-      const contract = this.allUnits(p).length >= 2 && rng() < C.SHOP_CONTRACT_CHANCE;
-      const n = C.SHOP_ITEMS - perks.length - contract;
-      for (let i = 0; i < n && pool.length; i++) {
-        let x = rng() * pool.reduce((a, q) => a + q.w, 0), j = 0;
-        while (j < pool.length - 1 && (x -= pool[j].w) > 0) j++;
-        const id = pool.splice(j, 1)[0].id, rr = this.rollRarity(r);
-        items.push({ kind: 'item', id, lvl: 1, r: rr, cost: this.itemCost(id, rr) });
+      if (np && rng() < C.SHOP_POUCH_CHANCE) perks.push({ kind: 'pouch', cost: C.POUCH_COST });
+      while (perks.length < np) { const id = perkIds.pop(); perks.push({ kind: 'perk', id, cost: AB.PERKS[id].cost }); }
+      const taken = new Set();
+      for (let i = 0; i < C.SHOP_ITEMS - perks.length; i++) {
+        let rr = this.rollRarity(r), pool;
+        for (let k = 0; k < 5; k++) { pool = this.itemsOf(rr).filter((id) => !taken.has(id)); if (pool.length) break; rr = rr ? rr - 1 : 4; }
+        if (!pool.length) break;
+        const w = pool.map((id) => (AB.ITEMS[id].banner ? C.SHOP_BANNER_WEIGHT : 1));
+        let x = rng() * w.reduce((a, b) => a + b, 0), j = 0;
+        while (j < pool.length - 1 && (x -= w[j]) > 0) j++;
+        const id = pool[j]; taken.add(id);
+        items.push({ kind: 'item', id, r: AB.ITEMS[id].r, cost: AB.ITEMS[id].cost });
       }
-      if (contract) items.push({ kind: 'contract', cost: C.CONTRACT_COST });
       items.sort((a, b) => a.cost - b.cost);
       perks.sort((a, b) => a.cost - b.cost);
       return { units, items, perks };
     }
-    // One rarity for the whole dialogue. mode: 'units' (opening, forced), 'gear' (items), or mixed.
-    genReward(p, rarity, mode) {
-      const r = this.round, rng = this.rng, opts = [];
-      const kinds = mode === 'units' ? ['unit', 'unit', 'unit'] : mode === 'gear' ? ['item', 'item', 'item'] : rng.shuffle(['unit', 'item', rng() < 0.5 ? 'unit' : 'item']);
-      const bases = rng.shuffle(AB.BASES.slice()), itemsLeft = rng.shuffle(Object.keys(AB.ITEMS));
-      for (const k of kinds) {
-        if (k === 'unit') opts.push(this.rollUnit(bases.pop(), mode === 'units' ? 1 : 1 + (rarity >= 3 ? 1 : 0) + (rarity >= 6 ? 1 : 0)));
-        else opts.push({ kind: 'item', id: itemsLeft.pop(), lvl: 1, r: rarity });
-      }
-      return { options: opts, rarity, forced: mode === 'units', gold: mode === 'units' ? 0 : 3 + rarity * 3 + Math.floor(r / 8) };
+    // Loot after a fight: 3 different items of one rarity, or gold instead.
+    genReward(p, rarity) {
+      const r = this.round, ids = this.rng.shuffle(this.itemsOf(rarity)).slice(0, 3);
+      return { options: ids.map((id) => ({ kind: 'item', id, r: rarity })), rarity, gold: 3 + rarity * 4 + Math.floor(r / 8) };
     }
     // Global event with one or two offers; every offer needs a pick (a unit, or an equipped item for trades).
     genEvent(p) {
       const rng = this.rng, r = this.round, units = this.allUnits(p);
-      if (!units.length) return null;
-      const kinds = ['altar', 'treasure'].concat(units.some((u) => u.items.length) ? ['merchant'] : []);
+      const kinds = ['treasure'].concat(units.some((u) => u.items.some((it) => AB.ITEMS[it.id].r < 4)) ? ['merchant'] : [], units.some((u) => u.lvl < C.MAX_LEVEL) ? ['altar'] : []);
       const kind = rng.pick(kinds), rar = this.rollRarity(r);
       let choices;
-      if (kind === 'altar') choices = [{ id: 'sacrifice', need: 'unit', unit: this.rollUnit(rng.pick(AB.BASES), Math.min(C.MAX_LEVEL, 2 + Math.floor(r / 24))), item: this.randomItem(rar + 1) }];
-      else if (kind === 'merchant') choices = [{ id: 'trade', need: 'item', item: this.randomItem(rar + 1) }];
+      if (kind === 'altar') choices = [{ id: 'sacrifice', need: 'unit', item: this.randomItem(rar) }];
+      else if (kind === 'merchant') choices = [{ id: 'trade', need: 'item' }];
       else choices = [{ id: 'take', need: 'unit', item: this.randomItem(rar) }, { id: 'mystery', need: 'unit' }];
       return { kind, choices };
     }
@@ -596,67 +547,31 @@
     findUnit(p, uid) { const i = p.board.findIndex((u) => u && u.uid === uid); return i >= 0 ? { zone: 'board', i, u: p.board[i] } : null; }
     allUnits(p) { return p.board.filter(Boolean); }
     // Strongest field unit that can still take this item (bots).
+    // Bots: a free slot on the strongest unit, else replace the lowest-rarity item that is worse than it.
     fitLoc(p, it) {
       const us = boardUnits(p).filter(({ u }) => AB.canEquip(u, it)).map((x) => ({ ...x, pw: specPower([unitSpec(x.u, p, x.pos)]) })).sort((a, b) => b.pw - a.pw);
-      return us[0] ? { zone: 'board', i: us[0].pos } : null;
+      const free = us.find(({ u }) => !AB.isFull(u));
+      if (free) return { zone: 'board', i: free.pos };
+      const r = AB.ITEMS[it.id].r;
+      for (const { u, pos } of us) {
+        let j = -1; u.items.forEach((o, k) => { if (AB.ITEMS[o.id].r < r && (j < 0 || AB.ITEMS[o.id].r < AB.ITEMS[u.items[j].id].r)) j = k; });
+        if (j >= 0) return { zone: 'board', i: pos, replace: j };
+      }
+      return null;
     }
     bestUnit(p) { let best = null, bp = -1; for (const { u, pos } of boardUnits(p)) { const pw = specPower([unitSpec(u, p, pos)]); if (pw > bp) { bp = pw; best = u.uid; } } return best; }
-    boardCount(p) { return p.board.filter(Boolean).length; }
     get(p, loc) { if (!loc || !p[loc.zone]) return undefined; return p[loc.zone][loc.i]; }
-    canMerge(a, b) { return a && b && AB.lineOf(a.type) === AB.lineOf(b.type) && a.lvl < C.MAX_LEVEL && b.lvl < C.MAX_LEVEL; }
-    // Place a new unit. to = a board slot (empty, or a unit of the same line to merge into).
-    // Without to: a free slot, else merge into a unit of the same line. sell = unit to sell first when the field is full.
-    // Returns null or an error ('FULL' when the player has to sell a unit to make room).
-    placeNew(p, u, to, sell) {
-      if (sell) {
-        const su = this.get(p, sell);
-        if (!su || sell.zone !== 'board') return 'invalid';
-        this.removeUnit(p, sell); p.gold += this.sellValue(su);
-        p.board[sell.i] = u; return null;
-      }
-      if (to && to.zone === 'board') {
-        const dst = this.get(p, to);
-        if (dst === undefined) return 'invalid';
-        if (dst && this.canMerge(dst, u)) { this.merge(dst, u); return null; }
-        if (!dst && this.boardCount(p) < p.slots) { p.board[to.i] = u; return null; }
-      }
-      if (this.boardCount(p) < p.slots) {
-        const pref = AB.baseDef(u.type).role === 'melee' ? [1, 0, 2, 4, 3, 5, 7, 6, 8] : [7, 6, 8, 4, 3, 5, 1, 0, 2];
-        const i = pref.find((x) => !p.board[x]); if (i != null) { p.board[i] = u; return null; }
-      }
-      return 'FULL'; // the player chooses: merge into a unit of the same line (to) or sell one (sell)
+    // replace = index of the item the new one destroys (only when all item slots are used).
+    equip(u, item, replace) {
+      if (AB.hasItem(u, item.id)) return 'already carries it';
+      if (!AB.isFull(u)) { u.items.push({ id: item.id }); return null; }
+      if (!u.items[replace]) return 'FULL';
+      u.items[replace] = { id: item.id }; return null;
     }
-    // Where would a new unit of this type go without a target? 'slot' | 'merge' | 'FULL'
-    // Merging: copies add up, level = 1 + log2(copies). Units of the same base line merge; the higher one keeps its path.
-    merge(dst, src) {
-      let from = dst.lvl;
-      if (src.lvl > dst.lvl) { dst.type = src.type; dst.traits = (src.traits || []).slice(); dst.pend = (src.pend || []).slice(); from = src.lvl; }
-      dst.copies = (dst.copies || Math.pow(2, dst.lvl - 1)) + (src.copies || Math.pow(2, src.lvl - 1));
-      dst.lvl = Math.min(C.MAX_LEVEL, Math.max(dst.lvl, src.lvl, 1 + Math.floor(Math.log2(dst.copies))));
-      dst.pend = dst.pend || []; dst.traits = dst.traits || [];
-      for (let L = from + 1; L <= dst.lvl; L++) dst.pend.push(L);
-      dst.bonusSlots = (dst.bonusSlots || 0) + (src.bonusSlots || 0);
-      dst.perks = (dst.perks || []).concat(src.perks || []);
-      dst.items.push(...src.items); this.compactItems(dst);
+    evolve(u, to) {
+      if (!AB.upgradeOptions(u).includes(to)) return 'cannot evolve into that';
+      u.type = to; u.lvl = AB.UNITS[to].lvl; return null;
     }
-    compactItems(u) {
-      const out = [];
-      for (const it of u.items) {
-        const ex = out.find((o) => o.id === it.id && (o.r | 0) === (it.r | 0) && o.lvl + it.lvl <= C.ITEM_MAX_LEVEL);
-        if (ex) ex.lvl += it.lvl; else out.push({ id: it.id, lvl: it.lvl, r: it.r | 0 });
-      }
-      u.items = out;
-    }
-    equip(u, item) { if (!AB.canEquip(u, item)) return 'no free item slot'; u.items.push({ id: item.id, lvl: item.lvl || 1, r: item.r | 0 }); this.compactItems(u); return null; }
-    applyUpgrade(u, idx) {
-      const L = u.pend && u.pend[0]; if (!L) return 'nothing to upgrade';
-      const opts = AB.upgradeOptions(u, L);
-      u.pend.shift();
-      if (!opts.length) return;
-      const o = opts[Math.max(0, Math.min(opts.length - 1, idx | 0))];
-      this.applyChoice(u, o);
-    }
-    autoUpgrades(p, random) { for (const u of this.allUnits(p)) while (u.pend && u.pend.length) this.applyUpgrade(u, random ? this.rng.int(3) : 0); }
 
     // ---- actions (validated) ----
     act(pid, a) {
@@ -665,83 +580,47 @@
       try { return this['a_' + a.type] ? this['a_' + a.type](p, a) || null : 'unknown action'; }
       catch (e) { return 'error: ' + e.message; }
     }
+    // Swap two field positions.
     a_move(p, a) {
+      if (!a.from || !a.to || a.from.zone !== 'board' || a.to.zone !== 'board') return 'invalid';
       const src = this.get(p, a.from), dst = this.get(p, a.to);
       if (!src || dst === undefined) return 'nothing to move';
-      if (a.from.zone === a.to.zone && a.from.i === a.to.i) return;
-      if (this.canMerge(dst, src)) {
-        this.merge(dst, src); p[a.from.zone][a.from.i] = null;
-        if (p.champion === src.uid) p.champion = dst.uid;
-        return;
-      }
-      if (a.from.zone !== 'board' || a.to.zone !== 'board') return 'invalid';
-      p[a.to.zone][a.to.i] = src; p[a.from.zone][a.from.i] = dst || null;
+      p.board[a.to.i] = src; p.board[a.from.i] = dst || null;
     }
-    a_upgrade(p, a) { const f = this.findUnit(p, a.uid); if (!f) return 'invalid'; return this.applyUpgrade(f.u, a.idx); }
-    // Shop purchase: a.list 'units' | 'items' | 'perks', a.idx, a.to = target (unit slot, or the unit that gets the item / signs the contract).
+    // Shop purchase: a.list 'units' | 'items' | 'perks', a.idx, a.to = the unit that gets the item / perk.
     a_buy(p, a) {
       const list = p.shop[a.list === 'units' || a.list === 'perks' ? a.list : 'items'], o = list && list[a.idx];
       if (!o || o.sold) return 'not available';
       if (p.gold < o.cost) return 'not enough gold';
-      const err = this.applyOffer(p, o, a.to, a.sell);
+      const err = this.applyOffer(p, o, a.to, a.replace);
       if (err) return err;
       p.gold -= o.cost; o.sold = true;
+      if (o.kind === 'evolve') for (const x of p.shop.units) if (x.uid === o.uid && !x.sold) x.sold = true; // its other branch is gone
     }
-    applyOffer(p, o, to, sell) {
-      if (o.kind === 'unit') return this.placeNew(p, this.unitFromOffer(o), to, sell);
+    applyOffer(p, o, to, replace) {
       if (o.kind === 'evolve') {
         const f = this.findUnit(p, o.uid);
-        if (!f || f.u.lvl !== o.lvl || (f.u.pend && f.u.pend.length)) return 'that unit changed';
-        const err = this.evolveUnit(f.u); if (err) return err;
-        f.u.pend.pop(); this.applyChoice(f.u, o.up); return null;
+        if (!f || f.u.type !== o.type) return 'that unit changed';
+        return this.evolve(f.u, o.to);
       }
-      if (o.kind === 'slot') { if (p.slots >= C.MAX_SLOTS) return 'all unit slots unlocked'; p.slots++; return null; }
       const tu = to && this.get(p, to);
       if (!tu) return 'choose a unit';
-      if (o.kind === 'item') return this.equip(tu, o);
+      if (o.kind === 'item') return this.equip(tu, o, replace);
       if (o.kind === 'pouch') { tu.bonusSlots = (tu.bonusSlots || 0) + 1; return null; }
       if (o.kind === 'perk') { (tu.perks = tu.perks || []).push(o.id); return null; }
-      if (o.kind === 'contract') {
-        if (this.allUnits(p).length < 2) return 'keep at least one unit';
-        this.removeUnit(p, to); p.gold += this.sellValue(tu); return null;
-      }
       return 'invalid';
     }
-    sellValue(u) { return AB.sellValue(u); }
-    applyChoice(u, o) { if (o.kind === 'class') u.type = o.id; else u.traits.push(o.id); }
-    removeUnit(p, loc) { const u = this.get(p, loc); p[loc.zone][loc.i] = null; if (u && p.champion === u.uid) p.champion = null; }
-    evolveUnit(u) {
-      if (u.lvl >= C.MAX_LEVEL) return 'already max level';
-      u.lvl++; u.copies = Math.max(u.copies || 1, Math.pow(2, u.lvl - 1));
-      (u.pend = u.pend || []).push(u.lvl);
-      return null;
-    }
-    itemUpCost(it) { return Math.round(C.ITEM_UPGRADE_COST * it.lvl * (1 + 0.3 * (it.r | 0))); }
-    a_upgradeItem(p, a) {
-      const u = this.get(p, a.from), it = u && u.items[a.item];
-      if (!it) return 'invalid';
-      if (it.lvl >= C.ITEM_MAX_LEVEL) return 'item at max level';
-      const cost = this.itemUpCost(it);
-      if (p.gold < cost) return 'not enough gold';
-      p.gold -= cost; it.lvl++;
-    }
     a_reroll(p) { if (p.gold < C.REROLL_COST) return 'not enough gold'; p.gold -= C.REROLL_COST; p.shop = this.genShop(p); }
-    // Reward pick. Items need a.to (the unit that gets it); idx -1 = take the gold.
+    // Loot pick: a.idx = item (a.to = the unit that gets it); idx -1 = take the gold.
     a_pickReward(p, a) {
       const R = p.pendingReward; if (!R) return 'no reward';
-      let o = R.options[a.idx];
-      if (!o && R.forced) o = R.options[0];
-      if (o && o.kind === 'item') {
+      const o = R.options[a.idx];
+      if (o) {
         const tu = a.to && this.get(p, a.to);
         if (!tu) return 'choose a unit';
-        const err = this.equip(tu, o); if (err) return err;
-        p.pendingReward = null; return;
-      }
+        const err = this.equip(tu, o, a.replace); if (err) return err;
+      } else p.gold += R.gold;
       p.pendingReward = null;
-      if (!o) { p.gold += R.gold; return; }
-      const err = this.placeNew(p, this.unitFromOffer(o), a.to, a.sell);
-      if (err === 'FULL') { p.pendingReward = R; return 'FULL'; }
-      if (err) p.gold += R.gold || 3;
     }
     // Event choice: a.choice (-1 = skip), a.to = picked unit, a.item = index of the picked item on that unit (trades).
     a_event(p, a) {
@@ -749,21 +628,26 @@
       const c = E.choices[a.choice];
       if (!c) { p.pendingEvent = null; return; }
       if (c.id === 'mystery' && a.reveal) { // roll the mystery item first, the player then picks its unit
-        const it = this.randomItem(this.rollRarity(this.round) + this.rng.int(4) - 1);
-        E.choices = [{ id: 'take', need: 'unit', item: it, revealed: true }]; E.revealed = true; return;
+        E.choices = [{ id: 'take', need: 'unit', item: this.randomItem(this.rollRarity(this.round) + this.rng.int(3) - 1), revealed: true }]; E.revealed = true; return;
       }
       const tu = a.to && this.get(p, a.to);
       if (!tu) return 'choose a unit';
       if (c.id === 'sacrifice') {
-        const nu = this.unitFromOffer(c.unit); this.equip(nu, c.item);
-        this.removeUnit(p, a.to); p[a.to.zone][a.to.i] = nu;
-        this.say(p, 'The altar calls a Lv' + nu.lvl + ' ' + AB.UNITS[nu.type].name + '.');
+        const opts = AB.upgradeOptions(tu);
+        if (!opts.length) return 'that unit is at max level';
+        this.evolve(tu, this.rng.pick(opts));
+        if (!AB.canEquip(tu, c.item) || this.equip(tu, c.item, a.replace)) p.gold += AB.ITEMS[c.item.id].cost; // no room: its value in gold
+        this.say(p, 'The altar calls a Lv' + tu.lvl + ' ' + AB.UNITS[tu.type].name + '.');
       } else if (c.id === 'trade') {
-        if (!tu.items[a.item]) return 'choose an item';
-        tu.items.splice(a.item, 1); this.equip(tu, c.item);
-      } else if (c.id === 'take' || c.id === 'mystery') {
-        const it = c.item || this.randomItem(this.rollRarity(this.round) + this.rng.int(4) - 1);
-        const err = this.equip(tu, it); if (err) return err;
+        const it = tu.items[a.item];
+        if (!it) return 'choose an item';
+        const r = AB.ITEMS[it.id].r; if (r >= 4) return 'that item is already Legendary';
+        const pool = this.itemsOf(r + 1).filter((id) => !AB.hasItem(tu, id));
+        if (!pool.length) return 'nothing better for that unit';
+        tu.items.splice(a.item, 1, { id: this.rng.pick(pool) });
+        this.say(p, 'Traded for ' + AB.ITEMS[tu.items[a.item].id].name + '.');
+      } else {
+        const err = this.equip(tu, c.item, a.replace); if (err) return err;
       }
       p.pendingEvent = null;
     }
@@ -780,53 +664,36 @@
     allHumansReady() { return this.humans().every((p) => p.ready || p.away); }
 
     // ---- bots ----
+    botPick(p) {
+      const R = p.pendingReward; if (!R) return;
+      const idx = this.rng.int(R.options.length), to = this.fitLoc(p, R.options[idx]);
+      if (!to || this.a_pickReward(p, { idx, to, replace: to.replace })) this.a_pickReward(p, { idx: -1 });
+    }
     botPrep(p) {
       const rng = this.rng, sk = p.skill;
-      if (p.pendingReward) {
-        const R = p.pendingReward; let best = R.forced ? 0 : -1, bs = R.forced ? -1 : 1 + rng() * (1.5 - sk);
-        const lines = new Set(this.allUnits(p).map((u) => AB.lineOf(u.type)));
-        R.options.forEach((o, i) => { const s = (o.kind === 'unit' ? 2.2 + o.lvl * 0.6 - (R.forced && lines.has(o.type) ? 2 : 0) : 2.2) + (o.r || 0) * 0.3 + rng() * 1.2; if (s > bs) { bs = s; best = i; } });
-        const ob = R.options[best], to = ob && ob.kind === 'item' ? this.fitLoc(p, ob) : undefined;
-        if (ob && ob.kind === 'item' && !to) best = -1;
-        if (ob && ob.kind === 'unit' && this.boardCount(p) >= p.slots) best = -1;
-        if (this.a_pickReward(p, { idx: best, to })) this.a_pickReward(p, { idx: -1 });
-      }
+      this.botPick(p);
       if (p.pendingEvent) this.botEvent(p);
-      this.autoUpgrades(p, true);
-      const linesOwned = () => new Set(this.allUnits(p).map((u) => AB.lineOf(u.type)));
       const buy = (list, idx, to) => !this.a_buy(p, { list, idx, to });
-      const bestLoc = () => { const b = this.findUnit(p, this.bestUnit(p) || p.board.find(Boolean).uid); return { zone: b.zone, i: b.i }; };
       let rerolls = 0;
       for (let guard = 0; guard < 30 && this.round > 0; guard++) {
-        const sh = p.shop, full = this.boardCount(p) >= p.slots;
-        const si = sh.perks.findIndex((o) => !o.sold && o.kind === 'slot' && o.cost + 1 <= p.gold);
-        if (si >= 0 && full && this.round > 4 && buy('perks', si)) continue;
-        const ei = sh.units.findIndex((o) => !o.sold && o.kind === 'evolve' && o.cost <= p.gold - 1);
-        if (ei >= 0 && rng() < sk && buy('units', ei)) { this.autoUpgrades(p, true); continue; }
-        const owned = linesOwned();
-        let ui = sh.units.findIndex((o) => !o.sold && o.kind === 'unit' && o.cost <= p.gold && owned.has(AB.lineOf(o.type)) && sk > 0.6);
-        if (ui < 0 && !full) ui = sh.units.findIndex((o) => !o.sold && o.kind === 'unit' && o.cost <= p.gold);
-        if (ui >= 0) {
-          const o = sh.units[ui]; let to;
-          const i = p.board.findIndex((u) => u && AB.lineOf(u.type) === AB.lineOf(o.type) && u.lvl < C.MAX_LEVEL); if (i >= 0) to = { zone: 'board', i };
-          if (!to && full) continue;
-          if (buy('units', ui, to)) { this.autoUpgrades(p, true); continue; }
-        }
-        const ii = sh.items.findIndex((o) => !o.sold && o.kind === 'item' && o.cost <= p.gold - 1);
-        const fit = ii >= 0 && this.fitLoc(p, sh.items[ii]);
-        if (fit && buy('items', ii, fit)) continue;
-        const pi = sh.perks.findIndex((o) => !o.sold && (o.kind === 'pouch' || o.kind === 'perk') && o.cost <= p.gold - 2);
-        if (pi >= 0 && rng() < sk * 0.7 && this.boardCount(p) && buy('perks', pi, bestLoc())) continue;
+        const sh = p.shop;
+        // evolve: lowest-level unit first (skilled bots keep the line they already lean on)
+        const evo = sh.units.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && o.cost <= p.gold).sort((a, b) => a.o.lvl - b.o.lvl);
+        if (evo.length && rng() < 0.5 + sk * 0.4 && buy('units', evo[0].i)) continue;
+        const ii = sh.items.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && o.cost <= p.gold - 1).sort((a, b) => b.o.cost - a.o.cost);
+        let done = false;
+        for (const { o, i } of ii) { const to = this.fitLoc(p, o); if (to && !this.a_buy(p, { list: 'items', idx: i, to, replace: to.replace })) { done = true; break; } }
+        if (done) continue;
+        const pi = sh.perks.findIndex((o) => !o.sold && o.cost <= p.gold - 2);
+        if (pi >= 0 && rng() < sk * 0.7) { const b = this.findUnit(p, this.bestUnit(p)); if (buy('perks', pi, { zone: 'board', i: b.i })) continue; }
         if (p.gold >= 8 && rerolls < 2) { rerolls++; this.a_reroll(p); continue; }
         break;
       }
-      if (sk > 0.55) {
+      if (sk > 0.55) { // melee and tough units to the front row
         const us = p.board.filter(Boolean);
-        us.sort((a, b) => { const sa = unitSpec(a, p), sb = unitSpec(b, p); const fa = (sa.role === 'melee' ? 1e6 : 0) + sa.hp * (1 + sa.arm / 50), fb = (sb.role === 'melee' ? 1e6 : 0) + sb.hp * (1 + sb.arm / 50); return fb - fa; });
-        const melee = us.filter((u) => AB.baseDef(u.type).role === 'melee').length;
-        const order = []; const front = [1, 0, 2, 4, 3, 5], back = [7, 6, 8, 4, 3, 5];
-        us.forEach((u, i) => order.push(i < Math.max(1, Math.min(3, melee)) ? front.shift() : back.length ? back.shift() : front.shift()));
-        p.board = Array(9).fill(null); const used = new Set(); order.forEach((o, i) => { let x = o; if (used.has(x)) x = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((y) => !used.has(y)); used.add(x); order[i] = x; }); us.forEach((u, i) => (p.board[order[i]] = u));
+        const tough = (u) => { const s = unitSpec(u, p); return (s.role === 'melee' ? 1e6 : 0) + s.hp * (1 + s.arm / 50); };
+        us.sort((a, b) => tough(b) - tough(a));
+        p.board = [us[0], us[1], us[2], us[3]].map((u) => u || null);
       }
       p.champion = this.bestUnit(p);
       if (p.match && isNeutralType(p.match.type)) {
@@ -841,13 +708,11 @@
 
     botEvent(p) {
       const E = p.pendingEvent, units = boardUnits(p).map((x) => ({ ...x, pw: specPower([unitSpec(x.u, p)]) })).sort((a, b) => a.pw - b.pw);
-      const best = units[units.length - 1], weak = units[0];
-      if (!best) { p.pendingEvent = null; return; }
-      const c0 = E.choices[0];
-      if (E.kind === 'treasure') { const to = this.fitLoc(p, c0.item); if (to && !this.a_event(p, { choice: 0, to })) return; p.pendingEvent = null; return; }
-      if (E.kind === 'altar' && weak.u.lvl < c0.unit.lvl && units.length > 1) return this.a_event(p, { choice: 0, to: { zone: 'board', i: weak.pos } });
+      const c0 = E.choices[0], at = (x) => ({ zone: 'board', i: x.pos });
+      if (E.kind === 'treasure') { const to = this.fitLoc(p, c0.item); if (to && !this.a_event(p, { choice: 0, to, replace: to.replace })) return; }
+      if (E.kind === 'altar') { const w = units.find((x) => x.u.lvl < C.MAX_LEVEL); if (w && !this.a_event(p, { choice: 0, to: at(w), replace: 0 })) return; }
       if (E.kind === 'merchant') {
-        for (const x of units) { const j = x.u.items.findIndex((it) => (it.r | 0) < c0.item.r); if (j >= 0) return this.a_event(p, { choice: 0, to: { zone: 'board', i: x.pos }, item: j }); }
+        for (const x of units) { const j = x.u.items.findIndex((it) => AB.ITEMS[it.id].r < 4); if (j >= 0 && !this.a_event(p, { choice: 0, to: at(x), item: j })) return; }
       }
       p.pendingEvent = null;
     }
@@ -857,14 +722,14 @@
       opts = opts || {};
       const off = opts.offset || 0, owner = opts.owner || 0;
       let us = boardUnits(p);
-      if (opts.single) { const id = p.champion || this.bestUnit(p), c = us.find((x) => x.u.uid === id) || us[0]; us = c ? [{ u: c.u, pos: 1 }] : []; }
+      if (opts.single) { const id = p.champion || this.bestUnit(p), c = us.find((x) => x.u.uid === id) || us[0]; us = c ? [{ u: c.u, pos: 0 }] : []; }
       return us.map(({ u, pos }) => ({ spec: unitSpec(u, p, pos), pos: pos + off, owner }));
     }
     monsterTypes(p, d) {
       const r = this.round, rng = rngFrom(this.seed ^ (r * 7919) ^ (this.players.indexOf(p) * 104729) ^ (d * 31337));
       const boss = this.typeOf(r) === 'boss';
       const pool = Object.keys(AB.MONSTERS).filter((k) => AB.MONSTERS[k].minRound <= r);
-      const count = Math.min(6, (r <= 3 ? Math.max(1, Math.min(3, r)) : 2 + Math.floor(r / 10)) + (d >= 2 ? 1 : 0) + (boss ? 0 : 0));
+      const count = Math.min(BOARD, (r <= 3 ? Math.max(1, Math.min(3, r)) : 2 + Math.floor(r / 20)) + (d >= 2 ? 1 : 0));
       const types = [];
       if (boss) types.push('ogre');
       while (types.length < count) types.push(types.length === 0 && r >= 12 ? pool[pool.length - 1 - rng.int(Math.min(3, pool.length))] : pool[rng.int(pool.length)]);
@@ -880,11 +745,10 @@
       const s = target / Math.max(1, specPower(specs));
       specs.forEach((x) => { x.hp = Math.max(1, Math.round(x.hp * s)); x.atk = Math.max(0.5, Math.round(x.atk * s * 10) / 10); x.lvl = Math.max(1, Math.min(6, Math.round(Math.log2(s + 1)))); });
       const melee = specs.filter((x) => x.role === 'melee'), ranged = specs.filter((x) => x.role !== 'melee');
-      const order = melee.concat(ranged); const posList = melee.length >= ranged.length ? [1, 0, 2, 4, 3, 5, 7, 6, 8] : [1, 0, 2, 7, 6, 8, 4, 3, 5];
+      const order = melee.concat(ranged); const posList = [0, 1, 2, 3];
       return order.map((spec, i) => ({ spec, pos: posList[i], owner: 0 }));
     }
     regenOf(p) { return squadAura(p).all.regen || 0; }
-    rewardMode(r) { return r < 3 ? 'units' : r === 3 ? 'gear' : 'mixed'; }
 
     // Results of p's match for everyone in it: Map id -> result. Each player fights with the squads as they are now.
     matchResults(p, seed) {
@@ -894,11 +758,11 @@
         const d = p.difficulty, boss = m.type === 'boss';
         const res = simulate(side(this.sideFor(p), { regen: this.regenOf(p) }), side(this.monsterSide(p, d)), seed, p.human);
         const won = res.winner === 0, DF = C.DIFFICULTIES[d];
-        out.set(p.id, { won, pts: won ? Math.round(P.neutral[d] * (boss ? 1.5 : 1)) : 0, rb: won ? DF.rarity + (boss ? 2 : 0) : -1, neutralGold: (won ? DF.win : DF.lose) * (boss ? 2 : 1), noReward: !won, res, sideIdx: 0, title: DF.name + (boss ? ' boss fight' : ' neutrals'), names: [[p.name], [boss ? 'Ogre Warlord' : 'Neutral monsters']] });
+        out.set(p.id, { won, pts: won ? Math.round(P.neutral[d] * (boss ? 1.5 : 1)) : 0, rb: won ? DF.rarity + (boss ? 1 : 0) : -1, neutralGold: (won ? DF.win : DF.lose) * (boss ? 2 : 1), noReward: !won, res, sideIdx: 0, title: DF.name + (boss ? ' boss fight' : ' neutrals'), names: [[p.name], [boss ? 'Ogre Warlord' : 'Neutral monsters']] });
       } else if (m.type === 'team' && m.allies.length) {
         const ally = this.byId.get(m.allies[0]); const [o1, o2] = m.opp.map((id) => this.byId.get(id));
-        const A = side(this.sideFor(p, { owner: 0 }).concat(this.sideFor(ally, { offset: 9, owner: 1 })), { regen: this.regenOf(p) });
-        const B = side(this.sideFor(o1, { owner: 0 }).concat(this.sideFor(o2, { offset: 9, owner: 1 })), { regen: this.regenOf(o1) });
+        const A = side(this.sideFor(p, { owner: 0 }).concat(this.sideFor(ally, { offset: BOARD, owner: 1 })), { regen: this.regenOf(p) });
+        const B = side(this.sideFor(o1, { owner: 0 }).concat(this.sideFor(o2, { offset: BOARD, owner: 1 })), { regen: this.regenOf(o1) });
         const res = simulate(A, B, seed, anyHuman([p.id, ally.id, o1.id, o2.id]));
         const names = [[p.name, ally.name], [o1.name, o2.name]];
         for (const [x, si] of [[p, 0], [ally, 0], [o1, 1], [o2, 1]]) {
@@ -916,7 +780,7 @@
     }
     // Score, gold, reward and replay of one fought match. Rewards and events made now carry the round.
     applyResult(p, x) {
-      const r = this.round, mode = this.rewardMode(r);
+      const r = this.round;
       p.fought = true;
       p.phasePts += x.pts; p.score += x.pts;
       x.won ? p.wins++ : p.losses++;
@@ -924,8 +788,8 @@
       const interest = Math.min(C.INTEREST_MAX, Math.floor(p.gold / C.INTEREST_PER));
       const gain = Math.round(C.ROUND_GOLD + interest + unitGold + (x.won ? C.WIN_GOLD : 0) + (x.neutralGold || 0));
       p.gold += gain;
-      const rarity = Math.max(0, Math.min(7, this.baseRarity(r) + x.rb));
-      p.pendingReward = mode === 'units' ? this.genReward(p, 0, mode) : x.noReward && mode !== 'gear' ? null : this.genReward(p, rarity, mode);
+      const rarity = Math.max(0, Math.min(4, this.baseRarity(r) + x.rb));
+      p.pendingReward = x.noReward && r > 3 ? null : this.genReward(p, rarity); // early rounds always give loot
       if (p.pendingReward) p.pendingReward.round = r;
       if (r >= C.EVENT_FIRST && (r - C.EVENT_FIRST) % C.EVENT_EVERY === 0) { p.pendingEvent = this.genEvent(p); if (p.pendingEvent) p.pendingEvent.round = r; }
       p.history.push({ r, type: p.match.type, won: x.won, pts: x.pts });
@@ -939,7 +803,6 @@
       if (p.fought) return;
       if (p.pendingReward) this.a_pickReward(p, { idx: -1 });
       p.pendingEvent = null;
-      this.autoUpgrades(p, false);
       this.applyResult(p, this.matchResults(p, this.seedFor(1000 + this.players.indexOf(p))).get(p.id));
     }
     // End of round: everyone who has not fought yet fights, then the round advances.
@@ -949,7 +812,6 @@
         if (!p.fought) {
           if (p.pendingReward && !(p.pendingReward.round >= r)) this.a_pickReward(p, { idx: -1 });
           if (!(p.pendingEvent && p.pendingEvent.round >= r)) p.pendingEvent = null;
-          this.autoUpgrades(p, p.bot);
         }
       }
       let k = 0;
@@ -1005,7 +867,7 @@
       const v = {
         round: this.round, total: this.total, Q: this.Q, L: this.L, F: this.F, phase: this.phase, size: this.size, ended: this.ended,
         event: this.event || null,
-        me: { id: p.id, name: p.name, power: Math.round(playerPower(p)), gold: p.gold, score: p.score, pts: p.phasePts, slots: p.slots, board: p.board,
+        me: { id: p.id, name: p.name, power: Math.round(playerPower(p)), gold: p.gold, score: p.score, pts: p.phasePts, board: p.board,
           shop: p.shop, pendingReward: p.pendingReward, pendingEvent: p.pendingEvent, notice: p.notice, difficulty: p.difficulty, champion: p.champion, ready: p.ready, fought: !!p.fought, league: p.league, champ: p.champ, wins: p.wins, losses: p.losses, history: p.history, place: myIdx + 1 },
         match: { type: m.type, ghost: !!m.ghost, opp: (m.opp || []).map((id) => brief(this.byId.get(id))), allies: (m.allies || []).map((id) => brief(this.byId.get(id))) },
         preview: isNeutralType(m.type) ? [0, 1, 2, 3].map((d) => this.monsterTypes(p, d)) : null,

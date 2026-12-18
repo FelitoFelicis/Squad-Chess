@@ -1,10 +1,9 @@
 /* Battle replay: the squads fight right where they stand on the arena. */
 (function () {
   const { $, S, esc } = SC;
-  // Projectile sprite per unit type (ranged attacks and abilities). Melee attacks lunge and slash instead.
-  const PROJ = { archer: 'fx_arrow', ranger: 'fx_arrow', sharpshooter: 'fx_arrow', apprentice: 'fx_arcane', pyromancer: 'fx_fire', demon: 'fx_fire',
-    storm: 'fx_bolt', necro: 'fx_skull', lich: 'fx_skull', wraith: 'fx_skull', witch: 'fx_poison', spider: 'fx_poison', hydra: 'fx_poison',
-    acolyte: 'fx_holy', cleric: 'fx_holy', bard: 'fx_holy', paladin: 'fx_holy', ogre: 'fx_hit', orc: 'fx_hit', troll: 'fx_hit' };
+  // Projectile sprite of ranged units and monsters. Melee attacks lunge and slash instead.
+  const MPROJ = { demon: 'fx_fire', lich: 'fx_skull', wraith: 'fx_skull', spider: 'fx_poison', hydra: 'fx_poison', ogre: 'fx_hit', orc: 'fx_hit', troll: 'fx_hit' };
+  const projOf = (type) => (AB.UNITS[type] && AB.UNITS[type].proj) || MPROJ[type] || 'fx_arcane';
   let raf = null;
 
   SC.closeBattle = () => {
@@ -22,7 +21,7 @@
 
   SC.playBattle = (last) => {
     const R = last.replay, stage = $('#stage');
-    S.selected = null; S.target = null;
+    S.target = null;
     const B = S.battle = { done: false };
     $('#detail').classList.remove('show'); $('#bResult').classList.remove('show');
     stage.classList.add('fighting');
@@ -31,19 +30,19 @@
 
     for (const sd of [0, 1]) {
       const box = left(sd) ? boxes.me : boxes.opp, list = R.init.filter((u) => u.side === sd);
-      const groups = [...new Set(list.map((u) => (u.pos >= 1000 ? 0 : Math.floor(u.pos / 9))))].sort();
+      const groups = [...new Set(list.map((u) => (u.pos >= 1000 ? 0 : Math.floor(u.pos / AB.BOARD))))].sort();
       if (!groups.length) groups.push(0);
       (left(sd) ? $('#sqMeHead') : $('#sqOppHead')).innerHTML = (left(sd) ? last.names[0] : last.names[1]).map((n) => SC.plate(null, n)).join('');
       // team duels: the two squads of a side stand above each other
       box.className = 'grid' + (groups.length > 1 ? ' teams' : '');
-      const cells = (g) => (left(sd) ? SC.ROWS_L(g) : SC.ROWS_R(g)).flat().map((pos) => `<div class="slot bu ${pos % 9 < 3 ? 'front' : ''}" data-pos="${sd}:${pos}"></div>`).join('');
+      const cells = (g) => (left(sd) ? SC.ROWS_L(g) : SC.ROWS_R(g)).flat().map((pos) => `<div class="slot bu ${SC.isFrontPos(pos) ? 'front' : ''}" data-pos="${sd}:${pos}"></div>`).join('');
       box.innerHTML = groups.length > 1 ? groups.map((g) => `<div class="grid sub">${cells(g)}</div>`).join('') : cells(groups[0]);
       const appear = !left(sd) && last.difficulty != null;
       list.forEach((u) => { const cell = box.querySelector(`[data-pos="${sd}:${u.pos}"]`); if (cell) fillUnit(cell, u, appear); });
     }
     function fillUnit(cell, u, appear) {
-      cell.className = 'slot bu' + (u.token || appear ? ' appear' : '') + (u.pos % 9 < 3 ? ' front' : '');
-      cell.innerHTML = `<div class="in">${SC.sprite(u.type, '', u.lvl)}${u.token ? '' : '<span class="lv">' + u.lvl + '</span>'}</div>${SC.hpBar(100, u.maxHp)}<div class="status"></div>`;
+      cell.className = 'slot bu' + (u.token || appear ? ' appear' : '') + (SC.isFrontPos(u.pos) ? ' front' : '');
+      cell.innerHTML = `<div class="in">${SC.sprite(u.type)}${u.token ? '' : '<span class="lv">' + u.lvl + '</span>'}</div>${SC.hpBar(100, u.maxHp)}<div class="status"></div>`;
       cell.title = u.name;
       units.set(u.id, { u: Object.assign({}, u), el: cell });
       setBar(u.id);
@@ -78,7 +77,7 @@
     function shoot(sId, gId, kind) {
       const a = center(sId), b = center(gId); if (!a || !b || sId === gId) return;
       const type = units.get(sId).u.type;
-      const icon = kind === 'heal' ? 'fx_holy' : kind === 'bounce' ? 'fx_bolt' : PROJ[type] || 'fx_arcane';
+      const icon = kind === 'heal' ? 'fx_holy' : kind === 'bounce' ? 'fx_bolt' : projOf(type);
       const p = SC.el('img', 'proj ' + icon); p.src = SC.iconUrl(icon); p.draggable = false; stage.appendChild(p);
       const ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI, arc = icon === 'fx_arrow' ? -22 : -8;
       const rot = icon === 'fx_holy' || icon === 'fx_poison' || icon === 'fx_skull' ? 0 : ang; // round sprites stay upright
@@ -143,9 +142,9 @@
       $('#bResult').innerHTML = `<div class="ban ${won ? 'win' : 'loss'}">${won ? 'VICTORY' : 'DEFEAT'}</div><div class="sub">${sub}</div>`;
       $('#bResult').classList.add('show');
       stage.classList.remove('fighting');
-      SC.renderSpeed(); SC.renderAction(); SC.renderPicks();
+      SC.renderSpeed(); SC.renderAction(); SC.renderSquadView();
     };
-    SC.renderSpeed(); SC.renderAction(); SC.renderPicks();
+    SC.renderSpeed(); SC.renderAction(); SC.renderSquadView();
     function frame(now) {
       const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
       t += dt * S.speed;

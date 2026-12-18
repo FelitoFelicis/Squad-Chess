@@ -2,7 +2,7 @@
 (function () {
   const C = SC.C;
   SC.RAR = (r) => AB.RARITIES[r | 0] || AB.RARITIES[0];
-  SC.baseRarity = (r) => Math.min(5, Math.floor(r / C.RARITY_ROUND_STEP));
+  SC.baseRarity = (v) => Math.max(0, Math.min(4, Math.floor(5 * (v.round - 1) / v.total))); // item tier of the current round
   SC.leagueBadge = (l, champ) => champ ? '<span class="badge CH">CHAMP</span>' : l != null ? `<span class="badge L${l}">${C.LEAGUE_NAMES[l]}</span>` : '';
 
   // Values: gold is the only thing shown in gold colour.
@@ -67,11 +67,16 @@
   SC.chip = (k, v, plus) => { const d = FX[k]; if (!d || !v) return ''; return `<span class="fx" style="color:${d.color}">${SC.icon(d.icon)}<b>${plus === false ? '' : '+'}${num(k, v)}</b>${d.label ? `<i>${d.label}</i>` : ''}</span>`; };
   SC.chips = (fx, m) => Object.keys(fx || {}).map((k) => SC.chip(k, fx[k] * (m || 1))).join('');
 
-  // Item effects: "per" for the carrier, "aura" (banners) for the squad or one row.
-  SC.itemFx = (it) => {
-    const d = AB.ITEMS[it.id], m = (it.lvl || 1) * AB.RM(it.r);
-    if (d.aura) return `<div class="fxs"><span class="aura-l">${d.row === 'front' ? 'Front row' : d.row === 'back' ? 'Back row' : 'All units'}</span>${SC.chips(d.aura, m)}</div>`;
-    return `<div class="fxs">${SC.chips(d.per, m)}</div>`;
+  // Item effects: "per" for the carrier, "aura" (banners) for the squad or one row, plus its ability.
+  SC.itemFx = (it, noAbil) => {
+    const d = AB.ITEMS[it.id];
+    if (d.aura) return `<div class="fxs"><span class="aura-l">${d.row === 'front' ? 'Front row' : d.row === 'back' ? 'Back row' : 'All units'}</span>${SC.chips(d.aura)}</div>`;
+    return `<div class="fxs">${SC.chips(d.per)}</div>` + (noAbil ? '' : (d.abil || []).map((a) => `<div class="ds ab">${a.desc}</div>`).join(''));
+  };
+  // Set name with one dot per set piece; lit dots = pieces the unit already carries (u optional).
+  SC.setDots = (setId, u, withThis) => {
+    const have = u ? new Set(u.items.filter((it) => AB.ITEMS[it.id].set === setId).map((it) => it.id)).size : 0;
+    return `<span class="setn">${AB.SETS[setId].name}<span class="dots">${[0, 1, 2].map((k) => `<i class="${k < have ? 'on' : k < have + (withThis ? 1 : 0) ? 'new' : ''}"></i>`).join('')}</span></span>`;
   };
 
   // Base stats: 3 per row.
@@ -101,40 +106,33 @@
       <div class="badge-b">${o.badge}</div>
     </div>`;
 
-  const KIND = { unit: '#c98a3a', evolve: '#4fbf6a', class: '#3a7fd0', trait: '#3c9f4e', mastery: '#c9a23a', special: '#b48cff', event: '#d04f6a', perk: '#5ad1e6' };
+  const KIND = { evolve: '#4fbf6a', special: '#b48cff', event: '#d04f6a', perk: '#5ad1e6', unit: '#c98a3a' };
   SC.KIND = KIND;
-  const spec = (type, lvl, traits) => AB.unitSpec({ type, lvl: lvl || 1, items: [], traits }, null);
-  const abilText = (type) => (AB.UNITS[type].abilities || []).map((a) => `<div class="ds ab">${a.desc}</div>`).join('');
-  // abil: also list the unit's abilities (pick dialogs)
-  // Unit offer: the unit as you get it (class and traits already chosen for Lv2+ offers).
-  SC.traitIcons = (traits) => (traits && traits.length ? `<div class="ds tr-ic">${traits.map((t) => { const d = AB.upgradeDef(t); return `<span title="${d.name}: ${d.desc}">${SC.icon(d.icon)}${d.name}</span>`; }).join('')}</div>` : '');
-  SC.unitCard = (type, lvl, extra, abil, traits) => Object.assign({ art: SC.sprite(type, '', lvl), name: AB.UNITS[type].name, body: SC.stats(spec(type, lvl, traits)) + SC.traitIcons(traits) + (abil ? abilText(type) : ''), badge: 'Unit' + (lvl > 1 ? ' · Lv' + lvl : ''), color: KIND.unit }, extra);
+  // Stats of a unit type at its level without items (cards, tooltips).
+  SC.baseSpec = (type) => AB.unitSpec({ type, lvl: AB.UNITS[type].lvl, items: [], perks: [] }, null);
+  SC.abilList = (type) => AB.baseDef(type).abilities.map((a) => `<div class="ds ab">${a.desc}</div>`).join('');
   // Perk: passive power-up for one unit, no item slot, no set.
   SC.perkCard = (o, extra) => { const d = AB.PERKS[o.id]; return Object.assign({ art: SC.icon(d.icon, 'big'), name: d.name, body: `<div class="fxs">${SC.chips(d.per)}</div>`, badge: 'Perk', color: KIND.perk }, extra); };
   // Item kind line: "Weapon · Warrior set".
   SC.itemKind = (d) => (d.type ? d.type[0].toUpperCase() + d.type.slice(1) : 'Item') + (d.set ? ' · ' + AB.SETS[d.set].name : '');
-  // Item card: effects on top, set name pinned to the bottom of the card body.
-  SC.itemCard = (it, extra) => { const d = AB.ITEMS[it.id], R = SC.RAR(it.r); return Object.assign({ art: SC.icon(d.icon, 'big'), name: d.name, body: SC.itemFx(it) + (d.set ? `<div class="ds set">${AB.SETS[d.set].name}</div>` : ''), badge: R.name + (d.banner ? ' banner' : ''), color: R.color }, extra); };
-  // Evolve offer: shows the branch it buys (a class, a trait or a mastery) for one of your units.
+  // Item card: effects, ability, set name with dots (u = the unit it would go to) pinned to the bottom.
+  SC.itemCard = (it, extra, u) => {
+    const d = AB.ITEMS[it.id], R = SC.RAR(d.r);
+    const compact = extra && extra.compact; // shop cards: the ability as a short tag (full text in the tooltip)
+    const ab = compact && d.abil ? `<div class="ds abt" style="color:${R.color}">+ ability</div>` : '';
+    return Object.assign({ art: SC.icon(d.icon, 'big'), name: d.name, body: SC.itemFx(it, compact) + ab + (d.set ? `<div class="ds set">${SC.setDots(d.set, u, u && !AB.hasItem(u, it.id))}</div>` : ''), badge: R.name + (d.banner ? ' banner' : ''), color: R.color }, extra);
+  };
+  // Evolve offer: one of your units and the unit it becomes.
   SC.evolveCard = (o, extra) => {
-    const L = o.lvl + 1, base = AB.baseDef(o.type).name, up = o.up;
-    if (up.kind === 'class') return Object.assign({ art: SC.sprite(up.id, '', L), name: AB.UNITS[up.id].name, body: `<div class="ds">from ${base}</div>${SC.stats(spec(up.id, L))}`, badge: 'Evolve · Lv' + L, color: KIND.evolve }, extra);
-    const d = AB.upgradeDef(up.id);
-    return Object.assign({ art: SC.sprite(o.type, '', L) + `<span class="art-badge">${SC.icon(d.icon)}</span>`, name: d.name, body: `<div class="ds">${base} Lv${L}: ${d.desc}</div>`, badge: 'Evolve · Lv' + L, color: KIND.evolve }, extra);
+    const to = AB.UNITS[o.to];
+    return Object.assign({ art: SC.sprite(o.to), name: to.name, body: `<div class="ds">${AB.UNITS[o.type].name} → Lv${to.lvl}</div><div class="ds tags">${to.tags}</div>`, badge: 'Evolve · Lv' + to.lvl, color: KIND.evolve }, extra);
   };
-  SC.specialCard = (o, extra) => {
-    const d = AB.SPECIALS[o.kind], m = SC.me();
-    const body = o.kind === 'slot' ? `<div class="ds">Field units ${m.slots} → <b>${m.slots + 1}</b></div>` : `<div class="ds">${d.desc}</div>`;
-    return Object.assign({ art: SC.icon(d.icon, 'big'), name: d.name, body, badge: o.kind === 'slot' || o.kind === 'pouch' ? 'Perk' : 'Rare offer', color: o.kind === 'contract' ? KIND.special : KIND.perk }, extra);
-  };
-  SC.offerCard = (o, extra, abil) => o.kind === 'unit' ? SC.unitCard(o.type, o.lvl, extra, abil, o.traits) : o.kind === 'evolve' ? SC.evolveCard(o, extra) : o.kind === 'item' ? SC.itemCard(o, extra) : o.kind === 'perk' ? SC.perkCard(o, extra) : SC.specialCard(o, extra);
-  SC.upgradeCard = (o, u, extra) => {
-    if (o.kind === 'class') return SC.unitCard(o.id, u.lvl, Object.assign({ body: SC.stats(spec(o.id, u.lvl, u.traits)) + `<div class="ds">${o.desc}</div>`, badge: 'Class', color: KIND.class }, extra));
-    return Object.assign({ art: SC.icon(o.icon, 'big'), name: o.name, body: `<div class="ds">${o.desc}</div>`, badge: o.kind === 'trait' ? 'Trait' : 'Mastery', color: o.kind === 'trait' ? KIND.trait : KIND.mastery }, extra);
-  };
-  SC.eventCard = (c, extra) => {
-    if (c.id === 'sacrifice') return Object.assign({ art: SC.sprite(c.unit.type, '', c.unit.lvl), name: `Lv${c.unit.lvl} ${AB.UNITS[c.unit.type].name}`, body: `<div class="ds">carrying ${SC.icon(AB.ITEMS[c.item.id].icon)} <span style="color:${SC.RAR(c.item.r).color}">${SC.RAR(c.item.r).name} ${AB.ITEMS[c.item.id].name}</span></div>${SC.itemFx(c.item)}`, badge: 'Sacrifice a unit', color: KIND.event }, extra);
+  SC.specialCard = (o, extra) => { const d = AB.SPECIALS[o.kind]; return Object.assign({ art: SC.icon(d.icon, 'big'), name: d.name, body: `<div class="ds">${d.desc}</div>`, badge: 'Perk', color: KIND.perk }, extra); };
+  SC.offerCard = (o, extra, u) => o.kind === 'evolve' ? SC.evolveCard(o, extra) : o.kind === 'item' ? SC.itemCard(o, extra, u) : o.kind === 'perk' ? SC.perkCard(o, extra) : SC.specialCard(o, extra);
+  SC.eventCard = (c, extra, u) => {
+    if (c.id === 'sacrifice') return Object.assign({ art: SC.icon('e_altar', 'big'), name: 'Sacrifice', body: `<div class="ds">Reborn one level higher, plus</div><div class="ds">${SC.icon(AB.ITEMS[c.item.id].icon)} <span style="color:${SC.RAR(AB.ITEMS[c.item.id].r).color}">${AB.ITEMS[c.item.id].name}</span></div>`, badge: 'Pick a unit', color: KIND.event }, extra);
     if (c.id === 'mystery') return Object.assign({ art: SC.icon('e_mystery', 'big'), name: 'Mystery item', body: '<div class="ds">A random item. Its rarity can be lower or higher.</div>', badge: 'Gamble', color: KIND.special }, extra);
-    return SC.itemCard(c.item, Object.assign({ badge: c.id === 'trade' ? 'Trade an item' : 'Take' }, extra));
+    if (c.id === 'trade') return Object.assign({ art: SC.icon('e_merchant', 'big'), name: 'Trade', body: '<div class="ds">Pick one of your items below: it becomes a random item one rarity higher.</div>', badge: 'Pick an item', color: KIND.event }, extra);
+    return SC.itemCard(c.item, Object.assign({ badge: 'Take' }, extra), u);
   };
 })();

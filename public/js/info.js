@@ -1,79 +1,71 @@
-/* Unit info windows: the detail panel (click a unit) and the squad view. The squad view shows the same
-   info windows side by side on the arena (no extra window): opened by the shop's Squad button and whenever
-   a unit has to be picked (equip an item, make room, sacrifice…). */
+/* Unit info windows: the detail panel (click a unit) and the squad view. A window shows the unit and its stats,
+   with the item cards below; abilities are in the tooltip of the portrait. The squad view shows the same windows
+   side by side on the arena: opened by the shop's Squad button and for every pick (loot, events, item to replace). */
 (function () {
   const { $, S, C } = SC;
-  const itemUpCost = (it) => Math.round(C.ITEM_UPGRADE_COST * it.lvl * (1 + 0.3 * (it.r | 0)));
 
-  // How a unit answers the current pick: { ok, label } (label shown on the window's top).
-  SC.pickState = (T, u) => {
-    if (T.item && !AB.canEquip(u, T.item)) return { ok: false, label: `No free item slot (${u.items.length}/${AB.itemCap(u)})` };
-    if (T.place) return AB.lineOf(u.type) === T.place && u.lvl < C.MAX_LEVEL ? { ok: true, label: 'Merge into this unit', merge: true } : { ok: true, label: `Sell for ${SC.gold(AB.sellValue(u))}` };
-    if (T.contract) return { ok: true, label: `Sell for ${SC.gold(AB.sellValue(u))}` };
-    return { ok: true, label: '' };
+  // The unit the shop buys for. There is always one while you prepare: the clicked one, else the first.
+  SC.selUnit = () => {
+    const b = SC.me().board;
+    let i = b.findIndex((u) => u && u.uid === S.selected);
+    if (i < 0) { i = b.findIndex(Boolean); S.selected = i >= 0 ? b[i].uid : null; }
+    return i >= 0 ? { zone: 'board', i, u: b[i] } : null;
   };
+  SC.selectUnit = (uid) => { S.selected = uid; SC.renderBoard(); SC.renderDock(); SC.renderDetail(); SC.renderSquadView(); };
 
-  // One unit info window. opts.pick: pick state (clickable, no buttons). opts.close: id of a red X button.
+  // One unit info window. opts.pick: { ok, label } (window clickable), opts.itemPick(j): item card clickable,
+  // opts.close: id of a red X button, opts.sel: highlight as the shop's unit.
   SC.unitInfo = (u, i, opts) => {
     opts = opts || {};
-    const m = SC.me(), b = AB.baseDef(u.type), s = AB.unitSpec(u, m, i), line = AB.UNITS[AB.lineOf(u.type)], P = opts.pick;
-    const role = `${b.tier === 1 ? 'Basic' : line.name + ' class'} · ${b.role}${b.targeting ? ' · hits ' + b.targeting : ''}${b.taunt ? ' · taunt' : ''}`;
+    const m = SC.me(), b = AB.UNITS[u.type], s = AB.unitSpec(u, m, i), P = opts.pick;
     let h = opts.close ? SC.xbtn(opts.close) : '';
-    if (P && P.label) h += `<div class="pickl ${P.merge ? 'merge' : ''} ${P.ok ? '' : 'no'}">${P.label}</div>`;
-    h += `<div class="dt-top"><div class="portrait">${SC.sprite(u.type, '', u.lvl)}</div><div class="dt-id"><div class="dt-name">${b.name}</div><div class="sub">${role}</div>
-      <div class="sub">Level <b class="num">${u.lvl}/${C.MAX_LEVEL}</b>${u.lvl < C.MAX_LEVEL ? ` · ${u.copies || 1}/${Math.pow(2, u.lvl)} copies to Lv${u.lvl + 1}` : ''}</div></div></div>`;
-    for (const a of b.abilities || []) h += `<div class="abil">${a.desc}</div>`; // special ability right below the picture
+    if (P && P.label) h += `<div class="pickl ${P.ok || P.wait ? '' : 'no'}">${P.label}</div>`;
+    const perks = {}; (u.perks || []).forEach((id) => (perks[id] = (perks[id] || 0) + 1));
+    h += `<div class="dt-top"><div class="portrait" data-tip="abil:${u.uid}">${SC.sprite(u.type)}</div><div class="dt-id"><div class="dt-name" data-tip="abil:${u.uid}">${b.name}</div>
+      <div class="sub">Level <b class="num">${u.lvl}/${C.MAX_LEVEL}</b> · ${b.tags}</div>
+      ${Object.keys(perks).length ? `<div class="perks">${Object.keys(perks).map((id) => `<span class="perk" data-tip="perk:${id}">${SC.icon(AB.PERKS[id].icon)}${perks[id] > 1 ? `<b class="num">x${perks[id]}</b>` : ''}</span>`).join('')}</div>` : ''}</div></div>`;
     h += SC.stats(s);
     const ex = SC.specExtras(s); if (ex) h += `<div class="fxs">${ex}</div>`;
-    // squad synergy of this unit's line + item sets
-    const syn = AB.squadSynergy(m)[AB.lineOf(u.type)], SY = AB.SYNERGIES[AB.lineOf(u.type)];
-    if (SY) { const n = syn ? syn.n : 0; h += SC.bonusLine(SY.name, n, n >= 2 ? 4 : 2, n >= 2 ? SY[n >= 4 ? 4 : 2] : SY[2], n >= 2); }
-    for (const id of u.traits || []) { const t = AB.upgradeDef(id); h += `<div class="abil tr">${SC.icon(t.icon)}<span><b>${t.name}</b> ${t.desc}</span></div>`; }
-    if (!P && u.pend && u.pend.length) h += `<button class="pbtn go" data-upnow="${u.uid}">${SC.icon('up')} Choose Lv${u.pend[0]} upgrade</button>`;
-    if (u.perks && u.perks.length) { const cnt = {}; u.perks.forEach((id) => (cnt[id] = (cnt[id] || 0) + 1));
-      h += `<div class="ihead">Perks</div><div class="perks">${Object.keys(cnt).map((id) => `<span class="perk" title="${AB.PERKS[id].name}">${SC.icon(AB.PERKS[id].icon)}${cnt[id] > 1 ? `<b class="num">x${cnt[id]}</b>` : ''}${SC.chips(AB.PERKS[id].per, cnt[id])}</span>`).join('')}</div>`; }
     const cap = AB.itemCap(u);
     h += `<div class="ihead">Items <b class="num">${u.items.length}/${cap}</b></div><div class="icards">`;
     h += u.items.map((it, j) => {
-      const d = AB.ITEMS[it.id], R = SC.RAR(it.r), c = itemUpCost(it);
-      const btn = P ? '' : `<button class="pbtn small" data-iup="${i}:${j}" ${it.lvl >= C.ITEM_MAX_LEVEL || m.gold < c ? 'disabled' : ''} title="Upgrade to Lv${it.lvl + 1}">${SC.icon('up')}${SC.gold(c)}</button>`;
-      return `<div class="icard" style="--rc:${R.color}" data-tip="item:${i}:${j}"><span class="ilv num">${it.lvl}</span>${SC.icon(d.icon)}<div class="in" style="color:${R.color}">${d.name}</div>${btn}</div>`;
+      const d = AB.ITEMS[it.id], R = SC.RAR(d.r), can = opts.itemPick && opts.itemPick(j);
+      return `<div class="icard ${can ? 'pickable' : opts.itemPick ? 'blocked' : ''}" style="--rc:${R.color}" data-tip="item:${i}:${j}" ${can ? `data-pickitem="${i}:${j}"` : ''}>${SC.icon(d.icon)}<div class="in" style="color:${R.color}">${d.name}</div></div>`;
     }).join('');
     for (let k = u.items.length; k < cap; k++) h += '<div class="icard empty"></div>';
     h += '</div>';
-    // item set bonuses sit below the items
+    // item set bonuses below the items
     const sets = AB.unitSets(u), have = {};
     for (const it of u.items) { const d = AB.ITEMS[it.id]; if (d.set) (have[d.set] = have[d.set] || new Set()).add(it.id); }
     for (const k in have) h += SC.bonusLine(AB.SETS[k].name, have[k].size, 3, sets[k] ? sets[k].fx : AB.SETS[k][2], !!sets[k]);
-    const cls = P ? (P.ok ? 'pickable' : 'blocked') : '';
-    return `<div class="dcard ${cls}" ${P && P.ok ? `data-pickunit="${i}"` : ''}>${h}</div>`;
+    const cls = (P ? (P.ok ? 'pickable' : P.wait ? '' : 'blocked') : '') + (opts.sel ? ' sel' : '');
+    return `<div class="dcard ${cls}" ${P && P.ok ? `data-pickunit="${i}"` : ''} ${!P && !opts.itemPick ? `data-selunit="${u.uid}"` : ''}>${h}</div>`;
   };
 
-  function bindInfo(root) {
-    SC.$$('[data-upnow]', root).forEach((x) => (x.onclick = (e) => { e.stopPropagation(); S.upDismissed.clear(); S.upUid = x.dataset.upnow; S.squadView = false; SC.renderAll(); }));
-    SC.$$('[data-iup]', root).forEach((x) => (x.onclick = (e) => { e.stopPropagation(); const [i, j] = x.dataset.iup.split(':').map(Number); SC.sfx('buy'); SC.act({ type: 'upgradeItem', from: { zone: 'board', i }, item: j }); }));
-  }
-
-  // ---------- detail panel (click a unit) ----------
-  SC.findSel = () => { if (!S.selected) return null; const i = SC.me().board.findIndex((u) => u && u.uid === S.selected); return i >= 0 ? { zone: 'board', i, u: SC.me().board[i] } : null; };
+  // ---------- detail panel (the selected unit) ----------
   SC.renderDetail = () => {
-    const f = SC.findSel(), D = $('#detail');
-    if (!f || S.battle || S.target || S.squadView) { D.classList.remove('show'); return; }
+    const D = $('#detail'), f = S.view && !S.battle && SC.selUnit();
+    if (!f || !S.detail || SC.currentPick() || S.squadView) { D.classList.remove('show'); return; }
     D.innerHTML = SC.unitInfo(f.u, f.i, { close: 'bClose' }); D.classList.add('show');
-    $('#bClose').onclick = () => { SC.sfx('click'); S.selected = null; SC.renderBoard(); SC.renderDetail(); };
-    bindInfo(D);
+    $('#bClose').onclick = () => { SC.sfx('click'); S.detail = false; SC.renderDetail(); };
   };
 
-  // ---------- squad view: the unit info windows side by side on the arena ----------
+  // ---------- squad view: all unit windows side by side, with the open pick on top ----------
   SC.renderSquadView = () => {
-    const V = $('#squadView'), m = SC.me(), T = S.target;
-    const pick = T && T.need === 'unit';
-    if (!m || S.battle || !(S.squadView || pick)) { V.className = ''; V.innerHTML = ''; return; }
-    const cards = m.board.map((u, i) => u ? SC.unitInfo(u, i, { pick: pick ? SC.pickState(T, u) : null }) : '').join('');
-    V.className = 'show' + (pick ? ' picking' : '');
-    V.innerHTML = `<div class="sv-head"><span class="sv-title">${pick ? T.title : 'Your squad'}</span>${SC.xbtn('svClose')}</div><div class="sv-row">${cards || '<span class="hint">No units yet.</span>'}</div>`;
-    $('#svClose').onclick = () => { SC.sfx('click'); if (pick && T.onClose) T.onClose(); else if (pick) SC.endTarget(); else { S.squadView = false; SC.renderAll(); } };
-    SC.$$('[data-pickunit]', V).forEach((c) => (c.onclick = () => { const i = +c.dataset.pickunit; T.pick({ zone: 'board', i }, m.board[i]); }));
-    bindInfo(V);
+    const V = $('#squadView'), m = SC.me(), B = S.battle;
+    const P = m && (!B || B.done) ? SC.currentPick() : null;
+    if (!m || (B && !P) || !(S.squadView || P)) { V.className = ''; V.innerHTML = ''; return; }
+    const sel = SC.selUnit();
+    const wins = m.board.map((u, i) => u ? SC.unitInfo(u, i, P ? { pick: P.unitOk ? P.unitOk(u, i) : null, itemPick: P.itemOk ? (j) => P.itemOk(u, i, j) : null } : { sel: sel && sel.u === u }) : '').join('');
+    const res = B && B.done ? `<div class="pk-res">${$('#bResult').innerHTML}</div>` : '';
+    let head = `<div class="sv-head"><span class="sv-title">${P ? P.title : 'Your squad'}</span>${SC.xbtn('svClose')}</div>`;
+    if (P && (P.cards || P.extra)) head += `<div class="sv-opts">${P.cards || ''}${P.extra ? `<div class="sv-extra">${P.extra}</div>` : ''}</div>`;
+    V.className = 'show' + (P ? ' picking' : '');
+    V.innerHTML = res + head + `<div class="sv-row">${wins}</div>`;
+    $('#svClose').onclick = () => { SC.sfx('click'); if (P) P.onClose(); else { S.squadView = false; SC.renderAll(); } };
+    if (P && P.bind) P.bind(V);
+    SC.$$('[data-pickunit]', V).forEach((c) => (c.onclick = (e) => { if (e.target.closest('[data-pickitem]')) return; const i = +c.dataset.pickunit; P.onUnit({ zone: 'board', i }, m.board[i]); }));
+    SC.$$('[data-pickitem]', V).forEach((c) => (c.onclick = (e) => { e.stopPropagation(); const [i, j] = c.dataset.pickitem.split(':').map(Number); P.onItem({ zone: 'board', i }, j); }));
+    SC.$$('[data-selunit]', V).forEach((c) => (c.onclick = () => { SC.sfx('click'); SC.selectUnit(c.dataset.selunit); }));
   };
 })();

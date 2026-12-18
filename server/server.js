@@ -33,12 +33,12 @@ function send(c, msg) { if (c && c.ws && c.ws.readyState === 1) c.ws.send(JSON.s
 function newCode() { let c; do { c = String(1000 + Math.floor(Math.random() * 9000)); } while ([...rooms.values()].some((r) => r.code === c && !r.T)); return c; }
 
 function createRoom(kind, size, opts) {
-  const r = { id: roomSeq++, kind, size, code: kind === 'lobby' ? newCode() : null, qual: (opts && opts.qual) || C.QUAL_ROUNDS, host: null, members: [], T: null, deadline: 0, timer: null, startAt: 0 };
+  const r = { id: roomSeq++, kind, size, code: kind === 'lobby' ? newCode() : null, rounds: (opts && opts.rounds) || C.DEFAULT_LENGTH, host: null, members: [], T: null, deadline: 0, timer: null, startAt: 0 };
   rooms.set(r.id, r);
   return r;
 }
 function lobbyInfo(r) {
-  return { t: 'lobby', kind: r.kind, code: r.code, size: r.size, qual: r.qual, host: r.host, players: r.members.map((tk) => ({ name: clients.get(tk).name, me: false, token: tk === r.host ? 'host' : '' })), startAt: r.startAt, max: C.MAX_HUMANS };
+  return { t: 'lobby', kind: r.kind, code: r.code, size: r.size, rounds: r.rounds, host: r.host, players: r.members.map((tk) => ({ name: clients.get(tk).name, me: false, token: tk === r.host ? 'host' : '' })), startAt: r.startAt, max: C.MAX_HUMANS };
 }
 function broadcastLobby(r) { const info = lobbyInfo(r); for (const tk of r.members) send(clients.get(tk), Object.assign({}, info, { isHost: tk === r.host })); }
 
@@ -64,7 +64,7 @@ function startRoom(r) {
   if (r.T) return;
   clearTimeout(r.timer);
   if (queues.get(r.size) === r) queues.delete(r.size);
-  r.T = new AB.Tournament({ size: r.size, qualRounds: r.qual, humans: r.members.map((tk) => ({ id: tk, name: clients.get(tk).name })) });
+  r.T = new AB.Tournament({ size: r.size, rounds: r.rounds, humans: r.members.map((tk) => ({ id: tk, name: clients.get(tk).name })) });
   r.T.start();
   newDeadline(r);
   pushStates(r);
@@ -124,8 +124,8 @@ wss.on('connection', (ws) => {
       }
       case 'createLobby': {
         const size = C.SIZES.includes(+m.size) ? +m.size : 128;
-        const qual = [16, 32, 64].includes(+m.qual) ? +m.qual : C.QUAL_ROUNDS;
-        joinRoom(c, createRoom('lobby', size, { qual })); break;
+        const rounds = C.LENGTHS.includes(+m.rounds) ? +m.rounds : C.DEFAULT_LENGTH;
+        joinRoom(c, createRoom('lobby', size, { rounds })); break;
       }
       case 'joinLobby': {
         const target = [...rooms.values()].find((x) => x.kind === 'lobby' && x.code === String(m.code) && !x.T);
@@ -136,7 +136,7 @@ wss.on('connection', (ws) => {
       case 'lobbySettings':
         if (r && !r.T && r.host === c.token && r.kind === 'lobby') {
           if (C.SIZES.includes(+m.size)) r.size = +m.size;
-          if ([16, 32, 64].includes(+m.qual)) r.qual = +m.qual;
+          if (C.LENGTHS.includes(+m.rounds)) r.rounds = +m.rounds;
           broadcastLobby(r);
         }
         break;

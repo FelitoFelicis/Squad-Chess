@@ -1,6 +1,6 @@
 /* Icons. Two kinds, one call: SC.icon(name).
    - Pixel icons drawn from the maps below (stats, gold coin, UI glyphs). Edit a map to change an icon.
-   - Sprite icons from assets/<name>.webp (items i_*, perks p_*, traits t_*, masteries m_*, rounds r_*, ui_*). */
+   - Sprite icons from assets/<name>.webp (items i_*, perks p_*, events e_*, rounds r_*, ui_*). */
 (function () {
   const ART = window.AB_ART || 'assets/';
   SC.ART = ART;
@@ -304,18 +304,14 @@
   SC.iconUrl = (name) => (PIX[name] ? pixUrl(name) : ART + name + '.webp');
   SC.icon = (name, cls) => name ? `<img class="ico ${cls || ''}" src="${SC.iconUrl(name)}" alt="" draggable="false">` : '';
 
-  // Character sprites (units, tokens, monsters).
+  // Character sprites (units, tokens, monsters). Every unit has its own file; Lv6 units use their Lv5 sprite with a glow.
   const HAS_ART = new Set(Object.keys(AB.UNITS).concat(Object.keys(AB.TOKENS), Object.keys(AB.MONSTERS)));
   SC.HAS_ART = HAS_ART;
-  // Classes grow with their level: Lv2 light gear (type_2), Lv3-4 more (type_3), Lv5+ full gear (type).
-  const TIERED = new Set(AB.BASES.flatMap((b) => AB.UNITS[b].classes));
-  const tierOf = (lvl) => (!lvl || lvl >= 5 ? '' : lvl <= 2 ? '_2' : '_3');
-  SC.img = (type, lvl) => (HAS_ART.has(type) ? ART + type + (TIERED.has(type) ? tierOf(lvl) : '') + '.webp' : null);
-  SC.sprite = (type, cls, lvl) => `<div class="spr ${cls || ''}" style="${SC.img(type, lvl) ? `background-image:url(${SC.img(type, lvl)})` : ''}"></div>`;
+  SC.img = (type) => (HAS_ART.has(type) ? ART + ((AB.UNITS[type] && AB.UNITS[type].spr) || type) + '.webp' : null);
+  SC.sprite = (type, cls) => `<div class="spr ${cls || ''} ${AB.UNITS[type] && AB.UNITS[type].glow ? 'glow' : ''}" style="${SC.img(type) ? `background-image:url(${SC.img(type)})` : ''}"></div>`;
   SC.preload = () => {
     HAS_ART.forEach((t) => { const i = new Image(); i.src = SC.img(t); });
-    TIERED.forEach((t) => [2, 3].forEach((l) => { const i = new Image(); i.src = SC.img(t, l); }));
-    const ids = [].concat(Object.values(AB.ITEMS), Object.values(AB.SPECIALS), Object.values(AB.EVENTS), Object.values(AB.TRAITS), Object.values(AB.ROUND_TYPES), AB.MASTERIES[5], AB.MASTERIES[6]).map((d) => d.icon);
-    ids.concat(['ui_shop', 'ui_bag', 'e_mystery', 'e_evolve']).forEach((n) => { const i = new Image(); i.src = SC.iconUrl(n); });
+    const ids = [].concat(Object.values(AB.ITEMS), Object.values(AB.SPECIALS), Object.values(AB.EVENTS), Object.values(AB.ROUND_TYPES), Object.values(AB.PERKS)).map((d) => d.icon);
+    ids.concat(['ui_shop', 'ui_bag', 'e_mystery']).forEach((n) => { const i = new Image(); i.src = SC.iconUrl(n); });
   };
 })();

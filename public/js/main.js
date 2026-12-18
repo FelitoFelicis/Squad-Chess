@@ -5,6 +5,8 @@
     SC.stopLobbyTimer();
     const prevRound = S.view ? S.view.round : 0;
     S.view = v; S.deadline = dl || 0; S.awaitPick = false;
+    const pk = JSON.stringify([v.me.pendingReward, v.me.pendingEvent]); // a new loot or event resets the chosen offer
+    if (pk !== S.pickKey) { S.pickKey = pk; S.pickSel = null; }
     if (v.ended && !S.battle && (!v.last || S.lastReplayRound >= v.last.round || !v.last.replay)) return SC.renderEnd();
     if ($('.screen.active').id !== 'game') SC.show('game');
     if (v.last && v.last.replay && v.last.round > S.lastReplayRound && (!quiet || prevRound !== v.round)) {
@@ -25,7 +27,6 @@
     if (!S.view || (S.view.ended && !S.battle)) return;
     renderPanels();
     if (!S.battle) { SC.renderBoard(); SC.renderOpp(); SC.renderDetail(); }
-    SC.renderPicks();
     SC.renderSquadView();
     SC.renderAction();
   };
