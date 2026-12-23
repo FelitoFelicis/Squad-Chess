@@ -78,6 +78,18 @@
       '....kpk....',
       '....kpk....',
       '.....k.....'] },
+    critdmg: { pal: { k: K, W: '#d08cff', w: '#f3d6ff', G: '#8a3fc0', b: '#5a2a80', S: '#ffffff', s: '#ff9df5' }, map: [
+      '.s......kkk',
+      'sSs....kwWk',
+      '.s....kwWk.',
+      '.....kwWk..',
+      '.kk.kwWk...',
+      '.kGkwWk....',
+      '..kGWk.....',
+      '..kbkGk....',
+      '.kbk.kGk...',
+      'kbk...kk...',
+      'kk.........'] },
     score: { pal: { k: K, C: '#7fe9ff', c: '#2aa7d6', w: '#ffffff' }, map: [
       '.....k.....',
       '....kCk....',
@@ -307,8 +319,16 @@
   // Character sprites (units, tokens, monsters). Every unit has its own file; Lv6 units use their Lv5 sprite with a glow.
   const HAS_ART = new Set(Object.keys(AB.UNITS).concat(Object.keys(AB.TOKENS), Object.keys(AB.MONSTERS)));
   SC.HAS_ART = HAS_ART;
-  SC.img = (type) => (HAS_ART.has(type) ? ART + ((AB.UNITS[type] && AB.UNITS[type].spr) || type) + '.webp' : null);
-  SC.sprite = (type, cls) => `<div class="spr ${cls || ''} ${AB.UNITS[type] && AB.UNITS[type].glow ? 'glow' : ''}" style="${SC.img(type) ? `background-image:url(${SC.img(type)})` : ''}"></div>`;
+  // Lv7-10 (lvl given): the Lv6 sprite with its gear recoloured to the level's metal (<sprite>_g<lvl>.webp).
+  SC.img = (type, lvl) => {
+    if (!HAS_ART.has(type)) return null;
+    const f = (AB.UNITS[type] && AB.UNITS[type].spr) || type;
+    return ART + f + (lvl > SC.C.TREE_LEVEL && AB.UNITS[type] && AB.UNITS[type].glow ? '_g' + Math.min(lvl, SC.C.MAX_LEVEL) : '') + '.webp';
+  };
+  SC.sprite = (type, cls, lvl) => {
+    const glow = AB.UNITS[type] && AB.UNITS[type].glow, src = SC.img(type, lvl);
+    return `<div class="spr ${cls || ''} ${glow ? 'glow' : ''} ${lvl > SC.C.TREE_LEVEL ? 'g' + lvl : ''}" style="${src ? `background-image:url(${src})` : ''}"></div>`;
+  };
   SC.preload = () => {
     HAS_ART.forEach((t) => { const i = new Image(); i.src = SC.img(t); });
     const ids = [].concat(Object.values(AB.ITEMS), Object.values(AB.SPECIALS), Object.values(AB.EVENTS), Object.values(AB.ROUND_TYPES), Object.values(AB.PERKS)).map((d) => d.icon);

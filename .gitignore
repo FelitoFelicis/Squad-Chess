@@ -1,3 +1,5 @@
-node_modules/
+_exe/
 _site/
+_web/
+node_modules/
 web/

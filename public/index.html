@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Squad Chess</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Press+Start+2P&family=Rubik:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/screens.css">
 <link rel="stylesheet" href="css/layouts.css">
+<link rel="stylesheet" href="css/mobile.css">
 <link rel="icon" href="assets/knight.webp">
 </head>
 <body>
@@ -26,13 +27,15 @@
       <button class="mb" data-open="pMulti"><i data-ic="globe"></i>Multiplayer</button>
       <button class="mb" id="btnOptions"><i data-ic="gear"></i>Options</button>
       <button class="mb dim" data-open="pHow"><i data-ic="book"></i>How to play</button>
+      <button class="mb quit" id="btnExit"><i data-ic="x"></i>Quit</button>
     </div>
 
     <div id="pSolo" class="menu-panel sub">
       <h2>Singleplayer</h2>
-      <p class="muted">You against bots. No timer.</p>
+      <p class="muted">You against bots.</p>
       <div class="pick" data-pick="soloSize"><b>Players</b><div class="seg"><button data-v="128" class="on">128</button><button data-v="256">256</button><button data-v="512">512</button><button data-v="1024">1024</button></div></div>
       <div class="pick" data-pick="soloLen"><b>Rounds</b><div class="seg"><button data-v="30">30</button><button data-v="60" class="on">60</button><button data-v="90">90</button></div></div>
+      <div class="pick" data-pick="soloTimer"><b>Round timer</b><div class="seg"><button data-v="0" class="on">Off</button><button data-v="30">30s</button><button data-v="60">60s</button><button data-v="120">120s</button><button data-v="240">240s</button></div></div>
       <button id="btnSolo" class="mb go"><i data-ic="play"></i>Start</button>
       <button class="mb dim back"><i data-ic="back"></i>Back</button>
     </div>
@@ -44,6 +47,12 @@
       <button id="btnCreate" class="mb"><i data-ic="r_team"></i>Create lobby</button>
       <div class="joinbox"><input id="code" maxlength="4" placeholder="0000" inputmode="numeric"><button id="btnJoin" class="pbtn">Join</button></div>
       <div id="netStatus" class="muted"></div>
+      <div id="lanBox" class="lanbox">
+        <h3>Local network</h3>
+        <button id="btnLanHost" class="mb"><i data-ic="r_team"></i>Host LAN lobby</button>
+        <div id="lanGames" class="muted">Looking for games on your network…</div>
+        <div class="joinbox"><input id="lanIp" class="ip" placeholder="192.168.0.10" maxlength="40"><input id="lanCode" maxlength="4" placeholder="0000" inputmode="numeric"><button id="btnLanJoin" class="pbtn">Join</button></div>
+      </div>
       <button class="mb dim back"><i data-ic="back"></i>Back</button>
     </div>
 
@@ -51,13 +60,16 @@
       <h2>How to play</h2>
       <ul>
         <li>Your squad is 4 Peasants on a 2×2 field. Units never join or leave: they <b>evolve</b>.</li>
-        <li>The shop offers evolves for your units: Peasant → Squire, Archer, Apprentice or Acolyte → 3 classes each → 2 paths at Lv4 and Lv5 → one Lv6 form.</li>
+        <li>The shop offers evolves for your units: Peasant → Squire, Archer, Apprentice or Acolyte → 3 classes each → 2 paths at Lv4 and Lv5 → one Lv6 form. Lv6 forms level up to Lv10 in silver, gold, mythril and crimson gear.</li>
+        <li>When several units can take an evolve, you pick which one.</li>
         <li>Items, perks and Satchels go to the selected unit (click a unit). Each item once per unit; a full unit replaces an item.</li>
-        <li>Item rarities: Common, Uncommon, Rare, Epic, Legendary. Rarer items are different items with extra mechanics and abilities.</li>
+        <li>Item rarities: Common, Uncommon, Rare, Epic, Legendary. Rarer items are different items with extra mechanics and abilities (on kill, on crit, when hit, every few attacks...).</li>
+        <li>Sets hold one item of each kind. Every extra set piece raises the set bonus.</li>
         <li>Front row takes most melee hits. Drag units to swap places.</li>
         <li>Neutral duels give gold, a loot chest and a little score. Most score comes from PvP, team and single duels.</li>
         <li>After qualifying, 4 leagues form. The best of each reach the Championship.</li>
       </ul>
+      <div class="cx-btns"><button class="pbtn" data-codex="items">All items</button><button class="pbtn" data-codex="units">All units</button><button class="pbtn" data-codex="enemies">All enemies</button></div>
       <button class="mb dim back"><i data-ic="back"></i>Back</button>
     </div>
   </div>
@@ -84,6 +96,7 @@
   <div id="resBox" class="panel"></div>
   <div id="duelBox" class="panel"></div>
   <aside id="lead" class="panel"></aside>
+  <button id="leadBtn" class="sq leadbtn" title="Leaderboard"><i data-ic="ui_trophy"></i></button>
   <main id="stage">
     <div id="field">
       <div class="side" id="sqMe"><div class="sqhead" id="sqMeHead"></div><div class="grid" id="board"></div></div>
@@ -121,7 +134,9 @@
     <button id="btnQuit" class="mb dim"><i data-ic="back"></i><span>Quit</span></button>
   </div>
 </div>
+<div id="codexWin" class="modal"></div>
 <div id="tip"></div>
+<div id="rotate">Turn your phone upright to play Squad Chess.</div>
 <div id="toast"></div>
 <script src="/shared/data.js"></script>
 <script src="/shared/engine.js"></script>
@@ -137,6 +152,7 @@
 <script src="js/picks.js"></script>
 <script src="js/battle.js"></script>
 <script src="js/end.js"></script>
+<script src="js/codex.js"></script>
 <script src="js/menu.js"></script>
 <script src="js/main.js"></script>
 </body>

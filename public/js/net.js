@@ -3,21 +3,23 @@
 (function () {
   const { $, S } = SC;
   class LocalConn {
-    constructor(size, rounds, name) {
-      this.T = new AB.Tournament({ size, rounds, humans: [{ id: 'me', name }] });
+    constructor(size, rounds, name, timer) {
+      this.T = new AB.Tournament({ size, rounds, timer, humans: [{ id: 'me', name }] });
       this.T.start();
       this.local = true;
-      setTimeout(() => SC.onState(this.T.view('me'), 0, false), 0);
+      this.clock = new AB.RoundClock(this.T, { force: () => this.act({ type: 'ready' }), check: () => {} });
+      this.clock.start();
+      setTimeout(() => SC.onState(this.T.view('me'), this.T.deadline, false), 0);
     }
     act(a) {
       const err = this.T.act('me', a);
       if (err) SC.toast(err === 'FULL' ? 'Your field is full: sell a unit to make room' : err);
       if (a.type === 'ready' && this.T.byId.get('me').ready) {
-        S.simulating = true; SC.renderAction();
-        setTimeout(() => { if (S.conn !== this) return; this.T.resolve(); S.simulating = false; SC.onState(this.T.view('me'), 0, false); }, 40);
-      } else SC.onState(this.T.view('me'), 0, true);
+        S.simulating = true; this.clock.stop(); SC.renderAction();
+        setTimeout(() => { if (S.conn !== this) return; this.T.resolve(); this.clock.start(); S.simulating = false; SC.onState(this.T.view('me'), this.T.deadline, false); }, 40);
+      } else SC.onState(this.T.view('me'), this.T.deadline, true);
     }
-    leave() {}
+    leave() { this.clock.stop(); }
   }
   class NetConn {
     constructor(onOpen) {
@@ -46,9 +48,13 @@
     else if (m.t === 'left') { SC.stopLobbyTimer(); S.view = null; SC.show('menu'); }
   };
   SC.myName = () => { const n = $('#name').value.trim() || 'Hero'; SC.store.abName = n; return n; };
-  SC.net = (cb) => {
+  // lan: use the LAN hub (desktop app) instead of the online room.
+  SC.net = (cb, lan) => {
     if (window.AB_NET) {
-      if (!S.conn || !S.conn.room) S.conn = window.AB_NET(SC.handleMsg, SC.myName);
+      if (!S.conn || !S.conn.room || S.conn.lan !== !!lan) {
+        if (S.conn && S.conn.room) S.conn.leave();
+        S.conn = window.AB_NET(SC.handleMsg, SC.myName, lan ? window.AB_LAN : null);
+      }
       $('#netStatus').textContent = 'Connecting…';
       return S.conn.ready.then(() => { $('#netStatus').textContent = ''; cb(S.conn); }, (e) => { S.conn = null; $('#netStatus').textContent = e.message; });
     }

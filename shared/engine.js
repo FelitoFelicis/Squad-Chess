@@ -36,13 +36,20 @@
   AB.hashStr = hashStr;
   AB.lineOf = (type) => (AB.UNITS[type] && AB.UNITS[type].line) || null;
   // Unit tree: the units this one can evolve into (next level).
-  AB.upgradeOptions = (u) => (AB.UNITS[u.type] ? AB.UNITS[u.type].next.slice() : []);
+  // Lv6 forms level up in place up to MAX_LEVEL (to === their own type).
+  AB.upgradeOptions = (u) => {
+    const d = AB.UNITS[u.type]; if (!d) return [];
+    if (d.next.length) return d.next.slice();
+    return u.lvl < C.MAX_LEVEL ? [u.type] : [];
+  };
+  // Damage taken after armor: each point of armor cuts 1% (linear), at most 75%.
+  AB.armorCut = (arm) => Math.max(0, Math.min(0.75, arm * 0.01));
   // Item set bonus of one unit: { setId: { n, fx } } for sets with 2+ different pieces.
   function unitSets(unit) {
     const have = {};
     for (const it of unit.items || []) { const d = AB.ITEMS[it.id]; if (d && d.set) (have[d.set] = have[d.set] || new Set()).add(it.id); }
     const out = {};
-    for (const k in have) { const n = Math.min(3, have[k].size); if (n >= 2) out[k] = { n, fx: AB.SETS[k][n] }; }
+    for (const k in have) { const n = Math.min(AB.SETS[k].size, have[k].size); if (n >= 2) out[k] = { n, fx: AB.SETS[k][n] }; }
     return out;
   }
   AB.unitSets = unitSets;
@@ -56,7 +63,7 @@
   }
   AB.squadSynergy = squadSynergy;
   // Items a unit can carry: level slots + Satchels. Each item at most once per unit.
-  AB.itemCap = (u) => C.ITEM_SLOTS_BASE + C.ITEM_SLOTS_PER_LVL * (u.lvl - 1) + (u.bonusSlots || 0); // Lv1 3, Lv2 5, ...
+  AB.itemCap = (u) => C.ITEM_SLOTS_BASE + C.ITEM_SLOTS_PER_LVL * (u.lvl - 1) + (u.bonusSlots || 0); // Lv1 3, Lv2 5, ... Lv10 21
   AB.hasItem = (u, id) => u.items.some((o) => o.id === id);
   AB.isFull = (u) => u.items.length >= AB.itemCap(u);
   // A unit can take an item it doesn't carry yet. With all slots used, the new item replaces one of its items.
@@ -119,7 +126,7 @@
     for (const s of list) {
       const abil = Math.min(1.6, 0.3 * s.abilities.length) * s.abilityMult; // abilities, summons and buffs add a lot
       dps += s.atk * s.agi / 100 * (1 + s.crit * s.critDmg) * (1 + abil + s.burnOnHit + s.poisonOnHit + s.lifesteal);
-      ehp += (s.hp * (1 + s.startShield)) * (1 + s.arm / 50) * (1 + s.thorns);
+      ehp += (s.hp * (1 + s.startShield)) / (1 - AB.armorCut(s.arm)) * (1 + s.thorns);
     }
     return Math.sqrt(dps * ehp);
   }
@@ -209,7 +216,14 @@
     function drink(c) {
       if (c.potion && !c.potionUsed && c.alive && c.hp < c.maxHp * 0.4) { c.potionUsed = true; ev({ e: 'item', g: c.id, k: 'potion' }); heal(c, c, c.maxHp * c.potion); }
     }
-    function kill(c) {
+    // Abilities with an event trigger (kill, crit, dodge, lowHp, allyDeath).
+    const on = (c, trig, ctx) => { for (const a of c.abilities) if (a.trigger === trig && c.alive) fire(a, c, ctx || {}); };
+    // After damage that didn't kill: potion, then the once-below-50% trigger.
+    function hurt(c) {
+      drink(c);
+      if (!c.lowDone && c.alive && c.hp < c.maxHp * 0.5) { c.lowDone = true; on(c, 'lowHp'); }
+    }
+    function kill(c, by) {
       if (!c.alive || c.hp > 0) return;
       if (c.revive && !c.revived) { // Phoenix Feather: come back once
         c.revived = true; c.hp = 0; c.dots = []; ev({ e: 'item', g: c.id, k: 'revive' }); heal(c, c, c.maxHp * c.revive); return;
@@ -217,24 +231,27 @@
       c.alive = false; c.hp = 0;
       ev({ e: 'death', g: c.id });
       c.abilities.forEach((a) => { if (a.trigger === 'death') fire(a, c, {}); });
+      for (const al of alliesOf(c)) on(al, 'allyDeath');
+      if (by && by.alive && by.side !== c.side) on(by, 'kill');
     }
     function deal(src, tg, raw, o) {
       if (!tg || !tg.alive) return 0;
       o = o || {};
-      if (o.kind === 'atk' && tg.dodge && rng() < tg.dodge) { ev({ e: 'miss', s: src.id, g: tg.id }); return 0; }
+      if (o.kind === 'atk' && tg.dodge && rng() < tg.dodge) { ev({ e: 'miss', s: src.id, g: tg.id }); on(tg, 'dodge', { attacker: src }); return 0; }
       let dmg = raw;
       let crit = false;
       if (src.execute && tg.hp < tg.maxHp * 0.3) dmg *= 1 + src.execute;
       if (o.canCrit && rng() < stat(src, 'crit')) { crit = true; dmg *= 1 + src.critDmg; }
-      if (!o.trueDmg) { const arm = Math.max(0, stat(tg, 'arm') - (src.armorPen || 0)); dmg = dmg * 50 / (50 + arm); }
+      if (!o.trueDmg) dmg *= 1 - AB.armorCut(Math.max(0, stat(tg, 'arm') - (src.armorPen || 0)));
       dmg *= sdMult();
       dmg = Math.max(1, dmg);
       absorb(tg, dmg);
       ev({ e: 'dmg', k: o.kind || 'atk', s: src.id, g: tg.id, d: Math.round(dmg), c: crit ? 1 : 0, hp: Math.max(0, Math.round(tg.hp)), sh: Math.round(tg.shield) });
       if (src.lifesteal && src.alive && o.kind !== 'reflect') heal(src, src, dmg * src.lifesteal, true);
       if (tg.thorns && o.kind !== 'reflect' && src.alive) deal(tg, src, dmg * tg.thorns, { kind: 'reflect', trueDmg: true });
-      if (tg.hp <= 0) kill(tg);
-      else drink(tg);
+      if (tg.hp <= 0) kill(tg, src);
+      else hurt(tg);
+      if (crit && o.kind === 'atk' && src.alive) on(src, 'crit', { target: tg });
       if (!tg.alive) return dmg;
       if (!o.noTrigger && o.kind !== 'reflect') {
         tg.hits++;
@@ -244,6 +261,7 @@
     }
     function heal(src, tg, amt, quiet) {
       if (!tg.alive) return;
+      for (const b of tg.buffs) if (b.stat === 'heal' && b.until > t) amt *= Math.max(0, 1 + b.pct); // Hex curse
       const before = tg.hp;
       tg.hp = Math.min(tg.maxHp, tg.hp + amt);
       const v = Math.round(tg.hp - before);
@@ -358,7 +376,7 @@
             const dmg = d.dps * sdMult();
             absorb(c, dmg);
             ev({ e: 'dmg', k: d.kind, g: c.id, d: Math.round(dmg), hp: Math.max(0, Math.round(c.hp)), sh: Math.round(c.shield) });
-            if (c.hp <= 0) kill(c); else drink(c);
+            if (c.hp <= 0) kill(c, d.src); else hurt(c);
           }
           if (!c.alive) continue;
         }
@@ -396,9 +414,12 @@
   AB.isNeutralType = isNeutralType;
 
   class Tournament {
-    // opts: size, seed, humans, rounds (game length 30/60/90; qualifying/league/final rounds follow from it)
+    // opts: size, seed, humans, rounds (game length 30/60/90; qualifying/league/final rounds follow from it),
+    // timer (seconds per round, 0 = off; see RoundClock).
     constructor(opts) {
       this.size = opts.size;
+      this.timer = C.TIMERS.includes(+opts.timer) ? +opts.timer : 0;
+      this.deadline = 0; // set by RoundClock while a round timer runs
       this.seed = opts.seed || Math.floor(Math.random() * 1e9);
       this.rng = rngFrom(this.seed);
       const sp = AB.lengthSplit(opts.rounds);
@@ -424,7 +445,7 @@
         gold: C.START_GOLD, score: 0, phasePts: 0,
         board: Array.from({ length: BOARD }, () => this.newUnit(C.START_UNIT)),
         shop: null, pendingReward: null, pendingEvent: null, notice: null, difficulty: 1, champion: null, ready: false,
-        league: null, champ: false, wins: 0, losses: 0, history: [], last: null, match: null,
+        league: null, champ: false, wins: 0, losses: 0, history: [], last: null, match: null, spare: C.SPARE_START,
       };
       p.pendingReward = this.genReward(p, 0);
       this.players.push(p);
@@ -495,40 +516,52 @@
     // Rarity of one shop offer: around the tier, sometimes one lower or higher.
     rollRarity(r) { let x = this.baseRarity(r); const q = this.rng(); if (q < 0.22) x++; else if (q < 0.5) x--; return Math.max(0, Math.min(4, x)); }
     itemsOf(r) { return Object.keys(AB.ITEMS).filter((id) => AB.ITEMS[id].r === r); }
-    randomItem(r) { r = Math.max(0, Math.min(4, r)); return { id: this.rng.pick(this.itemsOf(r)) }; }
-    evolveCost(u) { return C.EVOLVE_COST[u.lvl] || 99; }
-    // Shop: SHOP_UNITS evolve offers (a unit of yours + the branch it evolves into), SHOP_ITEMS item places
-    // (0..SHOP_PERKS_MAX of them perks / Satchel). Items sorted by price, never twice, banners rarer.
+    // One item id from a pool; banners are BANNER_WEIGHT times as likely as other items.
+    pickItem(pool) {
+      const w = pool.map((id) => (AB.ITEMS[id].banner ? C.BANNER_WEIGHT : 1));
+      let x = this.rng() * w.reduce((a, b) => a + b, 0), j = 0;
+      while (j < pool.length - 1 && (x -= w[j]) > 0) j++;
+      return pool[j];
+    }
+    randomItem(r) { r = Math.max(0, Math.min(4, r)); return { id: this.pickItem(this.itemsOf(r)) }; }
+    evolveCost(u) { return C.EVOLVE_COST[u.lvl] || 99; } // u: a unit or { lvl }
+    /* Shop: SHOP_UNITS evolve offers, SHOP_ITEM_BANDS item offers and SHOP_PERKS perks.
+       An evolve offer is a unit type of yours at one level + what it becomes (Lv6+: the next level of the same
+       type); any of your units of that type and level can take it. Items come in price bands around the round's
+       tier: cheap (one rarity lower), mid (the tier), expensive (one higher). Never an item twice, banners rarer. */
     genShop(p) {
-      const r = this.round, rng = this.rng, units = [], items = [];
-      const evolvable = rng.shuffle(this.allUnits(p).filter((u) => AB.upgradeOptions(u).length));
-      for (let i = 0; i < C.SHOP_UNITS && evolvable.length; i++) {
-        const u = evolvable[i % evolvable.length], to = rng.pick(AB.upgradeOptions(u));
-        if (units.some((o) => o.uid === u.uid && o.to === to)) continue;
-        units.push({ kind: 'evolve', uid: u.uid, type: u.type, lvl: u.lvl, to, cost: this.evolveCost(u) });
+      const r = this.round, rng = this.rng, units = [], items = [], perks = [];
+      const kinds = new Map();
+      for (const u of this.allUnits(p)) for (const to of AB.upgradeOptions(u)) kinds.set(u.type + '|' + u.lvl + '|' + to, { type: u.type, lvl: u.lvl, to });
+      for (const k of rng.shuffle([...kinds.values()]).slice(0, C.SHOP_UNITS)) units.push({ kind: 'evolve', type: k.type, lvl: k.lvl, to: k.to, cost: this.evolveCost(k) });
+      const perkIds = rng.shuffle(Object.keys(AB.PERKS));
+      for (let i = 0; i < C.SHOP_PERKS; i++) {
+        if (rng() < C.SHOP_POUCH_CHANCE && !perks.some((o) => o.kind === 'pouch')) perks.push({ kind: 'pouch', cost: C.POUCH_COST });
+        else { const id = perkIds.pop(); perks.push({ kind: 'perk', id, cost: AB.PERKS[id].cost }); }
       }
-      const perks = [], perkIds = rng.shuffle(Object.keys(AB.PERKS));
-      const np = rng.int(C.SHOP_PERKS_MAX + 1);
-      if (np && rng() < C.SHOP_POUCH_CHANCE) perks.push({ kind: 'pouch', cost: C.POUCH_COST });
-      while (perks.length < np) { const id = perkIds.pop(); perks.push({ kind: 'perk', id, cost: AB.PERKS[id].cost }); }
-      const taken = new Set();
-      for (let i = 0; i < C.SHOP_ITEMS - perks.length; i++) {
-        let rr = this.rollRarity(r), pool;
-        for (let k = 0; k < 5; k++) { pool = this.itemsOf(rr).filter((id) => !taken.has(id)); if (pool.length) break; rr = rr ? rr - 1 : 4; }
-        if (!pool.length) break;
-        const w = pool.map((id) => (AB.ITEMS[id].banner ? C.SHOP_BANNER_WEIGHT : 1));
-        let x = rng() * w.reduce((a, b) => a + b, 0), j = 0;
-        while (j < pool.length - 1 && (x -= w[j]) > 0) j++;
-        const id = pool[j]; taken.add(id);
-        items.push({ kind: 'item', id, r: AB.ITEMS[id].r, cost: AB.ITEMS[id].cost });
-      }
+      const mid = Math.max(1, Math.min(3, this.baseRarity(r))), taken = new Set();
+      C.SHOP_ITEM_BANDS.forEach((n, band) => {
+        for (let i = 0; i < n; i++) {
+          const pool = this.itemsOf(mid - 1 + band).filter((id) => !taken.has(id));
+          if (!pool.length) continue;
+          const id = this.pickItem(pool);
+          taken.add(id);
+          items.push({ kind: 'item', id, r: AB.ITEMS[id].r, cost: AB.ITEMS[id].cost, band });
+        }
+      });
       items.sort((a, b) => a.cost - b.cost);
       perks.sort((a, b) => a.cost - b.cost);
       return { units, items, perks };
     }
-    // Loot after a fight: 3 different items of one rarity, or gold instead.
+    // Units of yours that can take an evolve offer.
+    evolvers(p, o) { return this.allUnits(p).filter((u) => u.type === o.type && u.lvl === o.lvl); }
+    // Loot after a fight: 3 different items of one rarity and the same price (so equal value), or gold instead.
+    // Uses the biggest price group of that rarity, which leaves out banners (they cost more).
     genReward(p, rarity) {
-      const r = this.round, ids = this.rng.shuffle(this.itemsOf(rarity)).slice(0, 3);
+      const groups = new Map();
+      for (const id of this.itemsOf(rarity)) { const c = AB.ITEMS[id].cost; groups.set(c, (groups.get(c) || []).concat(id)); }
+      const same = [...groups.values()].sort((a, b) => b.length - a.length)[0];
+      const r = this.round, ids = this.rng.shuffle(same).slice(0, 3);
       return { options: ids.map((id) => ({ kind: 'item', id, r: rarity })), rarity, gold: 3 + rarity * 4 + Math.floor(r / 8) };
     }
     // Global event with one or two offers; every offer needs a pick (a unit, or an equipped item for trades).
@@ -570,7 +603,8 @@
     }
     evolve(u, to) {
       if (!AB.upgradeOptions(u).includes(to)) return 'cannot evolve into that';
-      u.type = to; u.lvl = AB.UNITS[to].lvl; return null;
+      if (to === u.type) u.lvl++; else { u.type = to; u.lvl = AB.UNITS[to].lvl; }
+      return null;
     }
 
     // ---- actions (validated) ----
@@ -595,15 +629,17 @@
       const err = this.applyOffer(p, o, a.to, a.replace);
       if (err) return err;
       p.gold -= o.cost; o.sold = true;
-      if (o.kind === 'evolve') for (const x of p.shop.units) if (x.uid === o.uid && !x.sold) x.sold = true; // its other branch is gone
+      if (o.kind === 'evolve') for (const x of p.shop.units) if (!x.sold && !this.evolvers(p, x).length) x.sold = true; // no unit left for it
     }
     applyOffer(p, o, to, replace) {
-      if (o.kind === 'evolve') {
-        const f = this.findUnit(p, o.uid);
-        if (!f || f.u.type !== o.type) return 'that unit changed';
-        return this.evolve(f.u, o.to);
-      }
       const tu = to && this.get(p, to);
+      if (o.kind === 'evolve') {
+        const list = this.evolvers(p, o);
+        if (!list.length) return 'no unit for that evolve';
+        const u = list.length === 1 ? list[0] : list.find((x) => x === tu);
+        if (!u) return 'choose the unit that evolves';
+        return this.evolve(u, o.to);
+      }
       if (!tu) return 'choose a unit';
       if (o.kind === 'item') return this.equip(tu, o, replace);
       if (o.kind === 'pouch') { tu.bonusSlots = (tu.bonusSlots || 0) + 1; return null; }
@@ -658,6 +694,8 @@
     a_ready(p, a) {
       if (p.fought) return;
       if (a.v === false) { p.ready = false; return; }
+      const over = this.deadline ? (Date.now() - this.deadline) / 1000 : 0; // past the round timer: spare time is used
+      if (over > 0) p.spare = Math.max(0, p.spare - over);
       p.ready = true; this.fightNow(p);
     }
 
@@ -678,8 +716,8 @@
       for (let guard = 0; guard < 30 && this.round > 0; guard++) {
         const sh = p.shop;
         // evolve: lowest-level unit first (skilled bots keep the line they already lean on)
-        const evo = sh.units.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && o.cost <= p.gold).sort((a, b) => a.o.lvl - b.o.lvl);
-        if (evo.length && rng() < 0.5 + sk * 0.4 && buy('units', evo[0].i)) continue;
+        const evo = sh.units.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && o.cost <= p.gold && this.evolvers(p, o).length).sort((a, b) => a.o.lvl - b.o.lvl);
+        if (evo.length && rng() < 0.5 + sk * 0.4) { const f = this.findUnit(p, this.evolvers(p, evo[0].o)[0].uid); if (buy('units', evo[0].i, { zone: 'board', i: f.i })) continue; }
         const ii = sh.items.map((o, i) => ({ o, i })).filter(({ o }) => !o.sold && o.cost <= p.gold - 1).sort((a, b) => b.o.cost - a.o.cost);
         let done = false;
         for (const { o, i } of ii) { const to = this.fitLoc(p, o); if (to && !this.a_buy(p, { list: 'items', idx: i, to, replace: to.replace })) { done = true; break; } }
@@ -728,7 +766,7 @@
     monsterTypes(p, d) {
       const r = this.round, rng = rngFrom(this.seed ^ (r * 7919) ^ (this.players.indexOf(p) * 104729) ^ (d * 31337));
       const boss = this.typeOf(r) === 'boss';
-      const pool = Object.keys(AB.MONSTERS).filter((k) => AB.MONSTERS[k].minRound <= r);
+      const pool = Object.keys(AB.MONSTERS).filter((k) => AB.MONSTERS[k].minRound <= r).sort((a, b) => AB.MONSTERS[a].minRound - AB.MONSTERS[b].minRound); // newest last
       const count = Math.min(BOARD, (r <= 3 ? Math.max(1, Math.min(3, r)) : 2 + Math.floor(r / 20)) + (d >= 2 ? 1 : 0));
       const types = [];
       if (boss) types.push('ogre');
@@ -819,6 +857,7 @@
         if (p.fought) continue;
         for (const [id, x] of this.matchResults(p, this.seedFor(k++))) { const q = this.byId.get(id); if (!q.fought) this.applyResult(q, x); }
       }
+      if (this.timer) for (const p of this.humans()) p.spare = Math.min(C.SPARE_MAX, p.spare + C.SPARE_GAIN);
       if (r === this.Q) this.formLeagues();
       if (r === this.Q + this.L) this.formChampionship();
       if (r >= this.total) { this.ended = true; this.final = this.standings(); return; }
@@ -865,10 +904,10 @@
       const placeOf = new Map(st.map((x) => [x.id, x.place]));
       const brief = (q) => q && { name: q.name, human: q.human, score: q.score, place: placeOf.get(q.id), power: Math.round(playerPower(q)), champion: q.champion, units: boardUnits(q).map(({ u, pos }) => ({ lvl: u.lvl, pos, type: u.type, uid: u.uid })) };
       const v = {
-        round: this.round, total: this.total, Q: this.Q, L: this.L, F: this.F, phase: this.phase, size: this.size, ended: this.ended,
+        round: this.round, total: this.total, timer: this.timer, Q: this.Q, L: this.L, F: this.F, phase: this.phase, size: this.size, ended: this.ended,
         event: this.event || null,
         me: { id: p.id, name: p.name, power: Math.round(playerPower(p)), gold: p.gold, score: p.score, pts: p.phasePts, board: p.board,
-          shop: p.shop, pendingReward: p.pendingReward, pendingEvent: p.pendingEvent, notice: p.notice, difficulty: p.difficulty, champion: p.champion, ready: p.ready, fought: !!p.fought, league: p.league, champ: p.champ, wins: p.wins, losses: p.losses, history: p.history, place: myIdx + 1 },
+          spare: p.spare, shop: p.shop, pendingReward: p.pendingReward, pendingEvent: p.pendingEvent, notice: p.notice, difficulty: p.difficulty, champion: p.champion, ready: p.ready, fought: !!p.fought, league: p.league, champ: p.champ, wins: p.wins, losses: p.losses, history: p.history, place: myIdx + 1 },
         match: { type: m.type, ghost: !!m.ghost, opp: (m.opp || []).map((id) => brief(this.byId.get(id))), allies: (m.allies || []).map((id) => brief(this.byId.get(id))) },
         preview: isNeutralType(m.type) ? [0, 1, 2, 3].map((d) => this.monsterTypes(p, d)) : null,
         nextTypes: [1, 2, 3].map((d) => this.round + d <= this.total ? this.typeOf(this.round + d) : null),
@@ -882,6 +921,34 @@
     }
   }
   AB.Tournament = Tournament;
+
+  /* Round timer with spare time, run by whoever hosts the tournament. T.timer = seconds per round (0 = off).
+     When the round time is up, every human who has not fought yet uses their own spare time; once that is gone
+     too they fight as they are. hooks.force(p): ready p (fight now) and show it. hooks.check(): end the round
+     if everyone has fought. Call start() whenever a round begins. */
+  class RoundClock {
+    constructor(T, hooks) { this.T = T; this.hooks = hooks; }
+    get deadline() { return this.T.deadline; }
+    start() {
+      this.stop();
+      if (!this.T.timer || this.T.ended) return;
+      this.T.deadline = Date.now() + this.T.timer * 1000;
+      this.arm(this.T.timer * 1000);
+    }
+    stop() { clearTimeout(this.t); this.T.deadline = 0; }
+    arm(ms) { clearTimeout(this.t); this.t = setTimeout(() => this.tick(), Math.max(50, ms)); }
+    tick() {
+      const over = (Date.now() - this.T.deadline) / 1000;
+      let next = Infinity;
+      for (const p of this.T.humans()) {
+        if (p.ready || p.away) continue;
+        if (p.spare <= over) this.hooks.force(p); else next = Math.min(next, p.spare - over);
+      }
+      if (next < Infinity) this.arm(next * 1000 + 30);
+      this.hooks.check();
+    }
+  }
+  AB.RoundClock = RoundClock;
 
   if (typeof module !== 'undefined' && module.exports) module.exports = AB;
 })(typeof window !== 'undefined' ? window : globalThis);

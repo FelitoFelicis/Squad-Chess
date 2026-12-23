@@ -21,10 +21,12 @@
     let h = opts.close ? SC.xbtn(opts.close) : '';
     if (P && P.label) h += `<div class="pickl ${P.ok || P.wait ? '' : 'no'}">${P.label}</div>`;
     const perks = {}; (u.perks || []).forEach((id) => (perks[id] = (perks[id] || 0) + 1));
-    h += `<div class="dt-top"><div class="portrait" data-tip="abil:${u.uid}">${SC.sprite(u.type)}</div><div class="dt-id"><div class="dt-name" data-tip="abil:${u.uid}">${b.name}</div>
-      <div class="sub">Level <b class="num">${u.lvl}/${C.MAX_LEVEL}</b> · ${b.tags}</div>
-      ${Object.keys(perks).length ? `<div class="perks">${Object.keys(perks).map((id) => `<span class="perk" data-tip="perk:${id}">${SC.icon(AB.PERKS[id].icon)}${perks[id] > 1 ? `<b class="num">x${perks[id]}</b>` : ''}</span>`).join('')}</div>` : ''}</div></div>`;
-    h += SC.stats(s);
+    // Top: portrait (tooltip: role, abilities, synergy) | name + level on one line, stats below, then perks.
+    const gear = AB.GEAR[u.lvl];
+    h += `<div class="dt-top"><div class="portrait" data-tip="abil:${u.uid}">${SC.sprite(u.type, '', u.lvl)}</div><div class="dt-id">
+      <div class="dt-name" data-tip="abil:${u.uid}"><span class="ell">${b.name}</span><span class="dt-lv" ${gear ? `style="color:${gear.color}"` : ''}>Lv <b class="num">${u.lvl}</b>/<b class="num">${C.MAX_LEVEL}</b></span></div>
+      ${SC.stats(s)}</div></div>`;
+    if (Object.keys(perks).length) h += `<div class="perks">${Object.keys(perks).map((id) => `<span class="perk" data-tip="perk:${id}">${SC.icon(AB.PERKS[id].icon)}${perks[id] > 1 ? `<b class="num">x${perks[id]}</b>` : ''}</span>`).join('')}</div>`;
     const ex = SC.specExtras(s); if (ex) h += `<div class="fxs">${ex}</div>`;
     const cap = AB.itemCap(u);
     h += `<div class="ihead">Items <b class="num">${u.items.length}/${cap}</b></div><div class="icards">`;
@@ -37,8 +39,8 @@
     // item set bonuses below the items
     const sets = AB.unitSets(u), have = {};
     for (const it of u.items) { const d = AB.ITEMS[it.id]; if (d.set) (have[d.set] = have[d.set] || new Set()).add(it.id); }
-    for (const k in have) h += SC.bonusLine(AB.SETS[k].name, have[k].size, 3, sets[k] ? sets[k].fx : AB.SETS[k][2], !!sets[k]);
-    const cls = (P ? (P.ok ? 'pickable' : P.wait ? '' : 'blocked') : '') + (opts.sel ? ' sel' : '');
+    for (const k in have) h += SC.bonusLine(AB.SETS[k].name, have[k].size, AB.SETS[k].size, sets[k] ? sets[k].fx : AB.SETS[k][2], !!sets[k]);
+    const cls = (P ? (P.ok ? 'pickable' : P.wait ? '' : 'blocked') : '') + (opts.sel ? ' sel' : '') + (cap > 12 ? ' wide' : ''); // wide: 4 item columns
     return `<div class="dcard ${cls}" ${P && P.ok ? `data-pickunit="${i}"` : ''} ${!P && !opts.itemPick ? `data-selunit="${u.uid}"` : ''}>${h}</div>`;
   };
 
@@ -50,6 +52,15 @@
     $('#bClose').onclick = () => { SC.sfx('click'); S.detail = false; SC.renderDetail(); };
   };
 
+  // A window taller than the space below the HUD grows up into the row's top padding (over the HUD).
+  function fitTall(row) {
+    const up = parseFloat(getComputedStyle(row).paddingTop), room = row.clientHeight - up - parseFloat(getComputedStyle(row).paddingBottom);
+    for (const c of row.querySelectorAll('.dcard')) {
+      const over = Math.min(c.scrollHeight - room, up);
+      if (over > 0) { c.style.marginTop = -over + 'px'; c.style.maxHeight = room + over + 'px'; }
+    }
+  }
+
   // ---------- squad view: all unit windows side by side, with the open pick on top ----------
   SC.renderSquadView = () => {
     const V = $('#squadView'), m = SC.me(), B = S.battle;
@@ -58,12 +69,13 @@
     const sel = SC.selUnit();
     const wins = m.board.map((u, i) => u ? SC.unitInfo(u, i, P ? { pick: P.unitOk ? P.unitOk(u, i) : null, itemPick: P.itemOk ? (j) => P.itemOk(u, i, j) : null } : { sel: sel && sel.u === u }) : '').join('');
     const res = B && B.done ? `<div class="pk-res">${$('#bResult').innerHTML}</div>` : '';
-    let head = `<div class="sv-head"><span class="sv-title">${P ? P.title : 'Your squad'}</span>${SC.xbtn('svClose')}</div>`;
-    if (P && (P.cards || P.extra)) head += `<div class="sv-opts">${P.cards || ''}${P.extra ? `<div class="sv-extra">${P.extra}</div>` : ''}</div>`;
+    // A pick's info line and offer cards are in the dock (bottom bar); a pick without cards keeps its line here.
+    const head = `<div class="sv-head"><span class="sv-title">${P && !P.cards ? P.title : 'Your squad'}</span>${SC.xbtn('svClose')}</div>`;
     V.className = 'show' + (P ? ' picking' : '');
+    V.style.setProperty('--dockh', $('#dock').offsetHeight + 8 + 'px'); // phones: a pick's sheet ends above the shop area
     V.innerHTML = res + head + `<div class="sv-row">${wins}</div>`;
+    fitTall(V.querySelector('.sv-row'));
     $('#svClose').onclick = () => { SC.sfx('click'); if (P) P.onClose(); else { S.squadView = false; SC.renderAll(); } };
-    if (P && P.bind) P.bind(V);
     SC.$$('[data-pickunit]', V).forEach((c) => (c.onclick = (e) => { if (e.target.closest('[data-pickitem]')) return; const i = +c.dataset.pickunit; P.onUnit({ zone: 'board', i }, m.board[i]); }));
     SC.$$('[data-pickitem]', V).forEach((c) => (c.onclick = (e) => { e.stopPropagation(); const [i, j] = c.dataset.pickitem.split(':').map(Number); P.onItem({ zone: 'board', i }, j); }));
     SC.$$('[data-selunit]', V).forEach((c) => (c.onclick = () => { SC.sfx('click'); SC.selectUnit(c.dataset.selunit); }));

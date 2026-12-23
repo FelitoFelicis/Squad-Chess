@@ -1,0 +1,122 @@
+/* Squad Chess — phone layout (portrait). Loaded last; only applies on narrow screens.
+   Top: round, gold + rating, duel info. Middle: the arena. Bottom: the shop (or the open pick), scrollable.
+   The leaderboard opens from the trophy button; unit windows (squad view, detail) are full-screen sheets.
+   Phones held sideways get a "turn your phone" note (the arena needs the height). */
+#rotate { display: none; }
+.leadbtn { display: none; }
+
+@media (max-width: 760px) {
+  :root { --cw: 104px; --cell: clamp(44px, min(calc((100vw - 64px) / 4.7), calc((100vh - 400px) / 1.9)), 84px); }
+  body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  input { -webkit-user-select: text; user-select: text; }
+
+  /* grid: HUD row, arena, shop */
+  #game { padding: 4px; gap: 4px; grid-template-columns: 0.9fr 1.3fr 1fr; grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "round res duel" "stage stage stage" "dock dock dock"; }
+  :is(#roundBox, #resBox, #duelBox) { margin: 0; height: 58px; width: auto; justify-self: stretch; align-self: stretch; }
+  #roundBox { grid-area: round; padding: 4px 8px; }
+  #roundBox .big { font-size: 20px; }
+  #roundBox .sub { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #roundBox .lbl { display: none; }
+  #resBox { grid-area: res; margin: 0; padding: 4px 6px; gap: 6px; }
+  #resBox .lbl { font-size: 9px; letter-spacing: 0; }
+  #resBox .val.lg { font-size: 18px; gap: 3px; }
+  #resBox .val.lg .ico { width: 18px; height: 18px; }
+  #duelBox { grid-area: duel; margin: 0; padding: 4px 6px; gap: 2px; }
+  #duelBox .head { font-size: 12px; gap: 4px; }
+  #duelBox .head .ico { width: 18px; height: 18px; }
+  #duelBox .sub, #duelBox .wl { display: none; }
+  .next { font-size: 11px; gap: 3px; }
+  .nt .ico { width: 14px; height: 14px; }
+
+  /* quick buttons (sound, options) bottom right and the leaderboard button bottom left, beside Reroll / Squad */
+  #quick { top: auto; bottom: 12px; right: 10px; gap: 6px; }
+  #qFull { display: none; } /* phones: no fullscreen API on iOS; add to home screen instead */
+  .sq { width: 40px; height: 40px; }
+  .sq .ico { width: 18px; height: 18px; }
+  .shop-side { margin: 0 96px 0 48px; }
+
+  /* leaderboard: hidden until the trophy button opens it */
+  .leadbtn { display: flex; position: fixed; bottom: 12px; left: 10px; z-index: 60; }
+  #lead { display: none; }
+  body.lead-open #lead { display: flex; position: fixed; z-index: 55; left: 8px; right: 8px; top: 70px; bottom: auto; max-height: 60vh; width: auto; margin: 0; background: rgba(28,22,34,.97); }
+  .lrow { font-size: 14px; }
+
+  /* arena */
+  #field { left: 4px; right: 4px; top: 6px; bottom: 70px; gap: calc(var(--cell) * .45); }
+  body:has(#squadView.show) :is(#quick, .leadbtn) { display: none; }
+  .sqhead, .plate .nm, .plate .rk, .plate .val { font-size: 11px; }
+  .plate { padding: 2px 6px; gap: 4px; border-width: 2px; }
+  .sqhead { max-width: 46vw; min-height: 22px; margin-bottom: 2px; }
+  #actionBar { bottom: 6px; gap: 6px; width: max-content; max-width: calc(100% - 8px); }
+  .diffbtn { width: 80px; height: 60px; padding: 3px; gap: 1px; }
+  .diffbtn .dn { font-size: 12px; }
+  .diffbtn .rw { font-size: 13px; }
+  .diffbtn .rw .ico { width: 14px; height: 14px; }
+  .diffbtn .ls { font-size: 10px; }
+  .fightbtn { min-width: 150px; height: 56px; font-size: 20px; }
+  #speedBar { top: 6px; bottom: auto; right: 6px; }
+  #bResult { top: 22%; }
+  .float { font-size: 18px; } .float.crit { font-size: 26px; }
+
+  /* shop: all offers in one sideways-scrolling row (evolves, items, perks), Reroll and Squad below */
+  #dock { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+  .shop-row { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .shop-row::-webkit-scrollbar { display: none; }
+  .shop-sec, .shop-sec.grow, .shop-sec.perks, #dock.picking .shop-sec.pick { flex: 0 0 auto; min-width: 0; }
+  .shop-sec + .shop-sec { padding-left: 8px; }
+  .shop-sec h4 { font-size: 12px; white-space: nowrap; }
+  #dock.picking .shop-sec.pick h4 { white-space: normal; max-width: calc(100vw - 24px); }
+  .shop-sec .cards, #dock.picking .cards { flex-wrap: nowrap; overflow: visible; justify-content: flex-start; gap: 6px; padding: 2px 2px 16px; }
+  .shop-sec .card { flex: 0 0 var(--cw); width: var(--cw); }
+  .shop-sec .card, #dock.picking .card { height: 156px; min-height: 0; overflow: visible; padding: 6px 5px 16px; max-width: none; }
+  .shop-sec .card .body { overflow: hidden; }
+  .shop-sec .card .art, #dock.picking .card .art { width: 46px; height: 46px; flex-basis: 46px; margin-top: 8px; }
+  .shop-sec .card .art .ico.big, #dock.picking .card .art .ico.big { width: 38px; height: 38px; }
+  .shop-sec .card .nm, .shop-sec.grow .card .nm, .shop-sec.perks .card .nm, #dock.picking .card .nm { font-size: 11px; }
+  .shop-sec .card .ds { font-size: 9px; }
+  .shop-sec.grow .card .fx b, .shop-sec .card .fx b { font-size: 10px; }
+  .shop-sec .cards { align-items: flex-start; }
+  .card .setn { flex-wrap: wrap; justify-content: center; gap: 2px 4px; }
+  .card .dots i { width: 5px; height: 5px; }
+  .shop-side { width: auto; }
+  .card { padding: 6px 5px 14px; gap: 2px; }
+  .card .art { width: 44px; height: 44px; flex-basis: 44px; }
+  .card .ico.big { width: 40px; height: 40px; }
+  .card .nm { font-size: 12px; }
+  .card .ds, .card .ds.ab { font-size: 10px; }
+  .card .price { font-size: 16px; left: 5px; top: 3px; }
+  .card .price .ico { width: 14px; height: 14px; }
+  .card .badge-b { font-size: 9px; bottom: -12px; padding: 0 4px; }
+  .card .fxs { gap: 2px 4px; }
+  .card .fx { font-size: 11px; }
+  .card .fx .ico { width: 12px; height: 12px; }
+  .card:hover { transform: none; }
+  .shop-side { flex-direction: row; gap: 8px; }
+  .shop-side .pbtn { flex: 1; min-height: 44px; flex-direction: row; }
+  #dock.picking .shop-sec.pick h4 { font-size: 13px; }
+  #dock.picking .cards { justify-content: flex-start; }
+
+  /* unit windows: full-screen sheets */
+  #squadView { position: fixed; inset: 0; top: 0; bottom: 0; left: 0; right: 0; z-index: 50; padding: 8px; overflow-y: auto; background: rgba(12,9,15,.94); pointer-events: auto; }
+  #squadView.picking { bottom: var(--dockh, 46vh); } /* the pick's cards stay visible in the shop area below */
+  .sv-head { position: sticky; top: 0; z-index: 2; align-self: stretch; justify-content: space-between; }
+  #squadView .sv-row { padding-top: 0; flex-direction: column; align-items: stretch; overflow: visible; flex: 0 0 auto; }
+  .sv-row .dcard, .sv-row .dcard.wide { flex: 0 0 auto; width: auto; max-height: none; }
+  .dcard .icards { grid-template-columns: repeat(4, 1fr); }
+  #detail { position: fixed; left: 6px; right: 6px; top: auto; bottom: 6px; width: auto; max-height: 70vh; overflow-y: auto; z-index: 45; }
+
+  #tip { max-width: calc(100vw - 16px); font-size: 13px; }
+  .modal .win { width: calc(100vw - 24px); }
+  .modal .win.codex { width: 100vw; height: 100%; border-radius: 0; }
+  table.cx { font-size: 12px; }
+  .cx-ab { max-width: 220px; }
+  .menu-panel { max-width: calc(100vw - 40px); }
+  #lobbyInfo, #lobbySettings { white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* phone held sideways: ask to turn it */
+@media (max-height: 500px) and (orientation: landscape) {
+  #rotate { display: flex; position: fixed; inset: 0; z-index: 100; align-items: center; justify-content: center; text-align: center; padding: 24px;
+    background: #16121c; color: #fff; font-family: var(--title); font-size: 22px; }
+}

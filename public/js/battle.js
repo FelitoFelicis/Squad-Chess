@@ -42,7 +42,7 @@
     }
     function fillUnit(cell, u, appear) {
       cell.className = 'slot bu' + (u.token || appear ? ' appear' : '') + (SC.isFrontPos(u.pos) ? ' front' : '');
-      cell.innerHTML = `<div class="in">${SC.sprite(u.type)}${u.token ? '' : '<span class="lv">' + u.lvl + '</span>'}</div>${SC.hpBar(100, u.maxHp)}<div class="status"></div>`;
+      cell.innerHTML = `<div class="in">${SC.sprite(u.type, '', u.lvl)}</div>${SC.hpBar(100, u.maxHp, u.token ? 0 : u.lvl)}<div class="status"></div>`;
       cell.title = u.name;
       units.set(u.id, { u: Object.assign({}, u), el: cell });
       setBar(u.id);
@@ -55,8 +55,8 @@
     }
     function float(id, txt, cls) {
       const x = units.get(id); if (!x) return;
-      const f = SC.el('div', 'float ' + cls, txt); f.style.marginLeft = (-20 + Math.random() * 24) + 'px';
-      x.el.appendChild(f); setTimeout(() => f.remove(), 900);
+      const f = SC.el('div', 'float ' + cls, txt); f.style.marginLeft = (-18 + Math.random() * 36) + 'px';
+      x.el.appendChild(f); setTimeout(() => f.remove(), 1200);
     }
     function flash(id, cls, ms) { const x = units.get(id); if (!x) return; x.el.classList.add(cls); setTimeout(() => x.el.classList.remove(cls), ms || 160); }
     const center = (id) => { const x = units.get(id); if (!x) return null; const r = x.el.getBoundingClientRect(), s = stage.getBoundingClientRect(); return [r.left - s.left + r.width / 2, r.top - s.top + r.height * 0.45]; };
@@ -66,6 +66,8 @@
       const f = SC.el('img', 'fxs1 ' + (cls || '')); f.src = SC.iconUrl(icon); f.draggable = false;
       x.el.appendChild(f); setTimeout(() => f.remove(), 520);
     }
+    // Shield gained: a ring bursts out of the unit.
+    function ring(id) { const x = units.get(id); if (!x) return; const r = SC.el('div', 'shring'); x.el.appendChild(r); setTimeout(() => r.remove(), 480); }
     // Burning / poisoned marker, refreshed by every damage tick.
     const statusT = new Map();
     function status(id, kind) {
@@ -106,11 +108,12 @@
           break;
         case 'bounce': if (fx) shoot(e.s, e.g, 'bounce'); break;
         case 'heal': if (x) { x.u.hp = e.hp; setBar(e.g); } if (fx) { if (e.s !== e.g) shoot(e.s, e.g, 'heal'); burst(e.g, 'fx_heal', 'rise'); float(e.g, '+' + e.v, 'heal'); SC.sfxT('heal'); } break;
-        case 'shield': if (x) { x.u.sh = e.sh; setBar(e.g); } if (fx) { burst(e.g, 'fx_shield', 'pop'); float(e.g, '+' + e.v, 'sh'); } break;
+        case 'shield': if (x) { x.u.sh = e.sh; setBar(e.g); } if (fx) { ring(e.g); float(e.g, '+' + e.v, 'sh'); } break;
         case 'buff':
           if (fx) {
             burst(e.g, e.p > 0 ? (e.stat === 'atk' ? 'fx_rage' : 'fx_buff') : 'fx_bubbles', e.p > 0 ? 'aura' : 'rise');
-            float(e.g, (e.p > 0 ? '+' : '-') + Math.abs(e.p) + '% ' + (AB.STATS[e.stat] ? AB.STATS[e.stat].name : e.stat), e.p > 0 ? 'buf' : 'debuf');
+            if (e.p < 0 && AB.CURSES[e.stat]) { burst(e.g, AB.CURSES[e.stat].icon, 'rise'); float(e.g, AB.CURSES[e.stat].name, 'curse'); }
+            else float(e.g, (e.p > 0 ? '+' : '-') + Math.abs(e.p) + '% ' + (AB.STATS[e.stat] ? AB.STATS[e.stat].name : e.stat), e.p > 0 ? 'buf' : 'debuf');
           }
           break;
         case 'abil': if (fx) { flash(e.s, 'cast', 300); burst(e.s, 'fx_buff', 'aura'); } break;

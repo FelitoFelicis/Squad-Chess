@@ -1,10 +1,11 @@
 /* global AB */
 // Serverless multiplayer: the host's browser runs the tournament and streams each
 // player's view to them. Mirrors server/server.js's protocol. Runs on a room:
-// window.AB_ROOM (peer-room.js, public web build) or the claude.ai artifact `room` capability.
+// window.AB_ROOM (peer-room.js, public web build), window.AB_LAN (lan-room.js, desktop LAN) or the claude.ai
+// artifact `room` capability. AB_NET(handle, nameFn, room) takes the room to use (default: the online one).
 (function () {
   const C = AB.CONFIG;
-  const roomP = window.AB_ROOM ? Promise.resolve(window.AB_ROOM)
+  const onlineRoom = () => window.AB_ROOM ? Promise.resolve(window.AB_ROOM)
     : (window.claude && window.claude.use) ? window.claude.use('room').catch(() => null) : Promise.resolve(null);
 
   // ---- compression helpers (views are 10-130 KB, messages max 4 KB) ----
@@ -22,10 +23,12 @@
     return await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   }
   const CHUNK = 3000;
+  const timerOf = (o) => (o && C.TIMERS.includes(+o.timer) ? +o.timer : C.DEFAULT_TIMER); // 0 = off is a valid choice
 
   class RoomConn {
-    constructor(handle, nameFn) {
-      this.handle = handle; this.nameFn = nameFn; this.room = true;
+    constructor(handle, nameFn, room) {
+      this.handle = handle; this.nameFn = nameFn; this.room = true; this.lan = room === window.AB_LAN && !!room;
+      const roomP = room ? Promise.resolve(room) : onlineRoom();
       this.R = null; this.N = null; this.offs = []; this.q = []; this.seq = {}; this.lastSeq = 0; this.parts = {};
       this.ready = roomP.then((r) => { if (!r) throw new Error(window.AB_ROOM ? 'Multiplayer is not available.' : 'Multiplayer is not available in this view (you must be signed in to claude.ai and have access to this page).'); this.R = r; });
       this.pump = setInterval(() => this.flush(), 40);
@@ -51,7 +54,7 @@
     }
     async leaveNamed() {
       this.offs.forEach((f) => { try { f(); } catch (e) {} }); this.offs = [];
-      clearInterval(this.tick); clearTimeout(this.timer);
+      clearInterval(this.tick); if (this.clock) this.clock.stop();
       if (this.N) { const N = this.N; this.N = null; try { await N.leave(); } catch (e) {} }
       this.T = null; this.g = null; this.host = false; this.mode = null;
     }
@@ -80,7 +83,7 @@
       const h = this.lobbyHost(); const me = this.myPeer();
       if (!h) return;
       const w = this.waiting().sort((a, b) => a.presence.t - b.presence.t).slice(0, C.MAX_HUMANS);
-      this.handle({ t: 'lobby', kind: this.mode, code: this.code, size: +h.presence.size || 128, rounds: +h.presence.rounds || C.DEFAULT_LENGTH, isHost: h.peer === me,
+      this.handle({ t: 'lobby', kind: this.mode, code: this.code, size: +h.presence.size || 128, rounds: +h.presence.rounds || C.DEFAULT_LENGTH, timer: timerOf(h.presence), isHost: h.peer === me,
         players: w.map((p) => ({ name: String(p.presence.name).slice(0, 18), token: p.peer === h.peer ? 'host' : '' })),
         startAt: this.mode === 'queue' ? h.presence.t + C.QUEUE_WAIT * 1000 : 0, max: C.MAX_HUMANS });
     }
@@ -100,20 +103,20 @@
         case 'queue': {
           const size = C.SIZES.includes(+m.size) ? +m.size : 128;
           this.mode = 'queue'; this.code = null; this.joinedAt = Date.now();
-          if (await this.joinNamed('ab-q-' + size, { mode: 'queue', size, rounds: C.DEFAULT_LENGTH })) { this.mode = 'queue'; this.joinedAt = Date.now(); }
+          if (await this.joinNamed('ab-q-' + size, { mode: 'queue', size, rounds: C.DEFAULT_LENGTH, timer: C.DEFAULT_TIMER })) { this.mode = 'queue'; this.joinedAt = Date.now(); }
           break;
         }
         case 'createLobby': {
           const code = String(1000 + Math.floor(Math.random() * 9000));
-          if (await this.joinNamed('ab-l-' + code, { mode: 'lobby', host: true, size: +m.size || 128, rounds: +m.rounds || C.DEFAULT_LENGTH })) { this.mode = 'lobby'; this.code = code; this.joinedAt = Date.now(); this.renderLobby(); }
+          if (await this.joinNamed('ab-l-' + code, { mode: 'lobby', host: true, size: +m.size || 128, rounds: +m.rounds || C.DEFAULT_LENGTH, timer: timerOf(m) })) { this.mode = 'lobby'; this.code = code; this.joinedAt = Date.now(); this.renderLobby(); }
           break;
         }
         case 'joinLobby': {
           const code = String(m.code).replace(/\D/g, '').slice(0, 4);
-          if (await this.joinNamed('ab-l-' + code, { mode: 'lobby' })) { this.mode = 'lobby'; this.code = code; this.joinedAt = Date.now(); this.handle({ t: 'lobby', kind: 'lobby', code, size: 0, rounds: 0, isHost: false, players: [], startAt: 0, max: C.MAX_HUMANS }); }
+          if (await this.joinNamed('ab-l-' + code, { mode: 'lobby' })) { this.mode = 'lobby'; this.code = code; this.joinedAt = Date.now(); this.handle({ t: 'lobby', kind: 'lobby', code, size: 0, rounds: 0, timer: 0, isHost: false, players: [], startAt: 0, max: C.MAX_HUMANS }); }
           break;
         }
-        case 'lobbySettings': if (this.pres && this.pres.host) { await this.setPres({ size: +m.size, rounds: +m.rounds }); this.renderLobby(); } break;
+        case 'lobbySettings': if (this.pres && this.pres.host) { await this.setPres({ size: +m.size, rounds: +m.rounds, timer: timerOf(m) }); this.renderLobby(); } break;
         case 'startLobby': { const h = this.lobbyHost(); if (h && h.peer === this.myPeer()) this.startGame(); break; }
         case 'leave': await this.leaveNamed(); this.handle({ t: 'left' }); break;
       }
@@ -125,19 +128,19 @@
       if (this.g) return;
       const me = this.myPeer(); const h = this.lobbyHost();
       const roster = this.waiting().sort((a, b) => a.presence.t - b.presence.t).slice(0, C.MAX_HUMANS).map((p) => [p.peer, String(p.presence.name).slice(0, 18)]);
-      const size = +h.presence.size || 128, rounds = +h.presence.rounds || C.DEFAULT_LENGTH;
+      const size = +h.presence.size || 128, rounds = +h.presence.rounds || C.DEFAULT_LENGTH, timer = timerOf(h.presence);
       this.g = Math.random().toString(36).slice(2, 10); this.host = true; this.hostPeer = me; this.joinedAt = Date.now();
       this.setPres({ g: this.g });
       this.emit('start', { g: this.g, size, rounds, roster });
-      this.T = new AB.Tournament({ size, rounds, humans: roster.map(([id, name]) => ({ id, name })) });
+      this.T = new AB.Tournament({ size, rounds, timer, humans: roster.map(([id, name]) => ({ id, name })) });
       this.T.start();
-      this.newDeadline(); this.pushStates();
+      this.clock = new AB.RoundClock(this.T, { force: (p) => { this.T.act(p.id, { type: 'ready' }); this.sendView(p.id, false); }, check: () => this.checkRound() });
+      this.clock.start(); this.pushStates();
     }
-    newDeadline() { clearTimeout(this.timer); this.deadline = Date.now() + C.PREP_SECONDS * 1000; this.timer = setTimeout(() => this.resolve(), C.PREP_SECONDS * 1000); }
     pushStates() { for (const p of this.T.humans()) this.sendView(p.id, false); }
     async sendView(pid, quiet) {
       const v = this.T.view(pid);
-      const dl = this.T.ended ? 0 : this.deadline;
+      const dl = this.T.ended ? 0 : this.T.deadline;
       if (pid === this.myPeer()) return this.handle({ t: 'state', view: v, deadline: dl, now: Date.now(), quiet });
       if (quiet && v.last) v.last = Object.assign({}, v.last, { replay: null });
       const seq = this.seq[pid] = (this.seq[pid] || 0) + 1;
@@ -172,10 +175,10 @@
     }
     resolve() {
       if (!this.T || this.T.ended) return;
-      clearTimeout(this.timer);
+      this.clock.stop();
       for (const p of this.T.humans()) if (p.away && !p.ready) { p.bot = true; this.T.botPrep(p); p.bot = false; }
       this.T.resolve();
-      if (!this.T.ended) this.newDeadline(); else this.deadline = 0;
+      this.clock.start();
       this.pushStates();
     }
 
@@ -205,5 +208,5 @@
     }
   }
 
-  window.AB_NET = (handle, nameFn) => new RoomConn(handle, nameFn);
+  window.AB_NET = (handle, nameFn, room) => new RoomConn(handle, nameFn, room);
 })();

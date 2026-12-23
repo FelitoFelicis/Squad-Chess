@@ -30,7 +30,15 @@
     SC.renderSquadView();
     SC.renderAction();
   };
-  setInterval(() => { if (S.view && S.deadline && !S.battle) { const e = $('#timer'); if (e) e.textContent = Math.max(0, Math.ceil((S.deadline - Date.now() - S.clockOffset) / 1000)) + 's'; } }, 250);
+  // Round timer: seconds left, then your spare time counting down (orange) until you fight.
+  setInterval(() => {
+    const e = S.view && S.deadline && !S.battle && $('#timer');
+    if (!e) return;
+    const left = (S.deadline - Date.now() - S.clockOffset) / 1000, me = S.view.me, spare = me.spare || 0;
+    const inSpare = left <= 0 && !me.fought;
+    e.classList.toggle('spare', inSpare);
+    e.innerHTML = inSpare ? `Spare ${Math.max(0, Math.ceil(spare + left))}s` : `${Math.max(0, Math.ceil(left))}s${me.fought ? '' : `<small> +${Math.floor(spare)}</small>`}`;
+  }, 250);
 
   SC.preload();
   // rejoin a running server game after reload

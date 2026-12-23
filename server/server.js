@@ -33,12 +33,12 @@ function send(c, msg) { if (c && c.ws && c.ws.readyState === 1) c.ws.send(JSON.s
 function newCode() { let c; do { c = String(1000 + Math.floor(Math.random() * 9000)); } while ([...rooms.values()].some((r) => r.code === c && !r.T)); return c; }
 
 function createRoom(kind, size, opts) {
-  const r = { id: roomSeq++, kind, size, code: kind === 'lobby' ? newCode() : null, rounds: (opts && opts.rounds) || C.DEFAULT_LENGTH, host: null, members: [], T: null, deadline: 0, timer: null, startAt: 0 };
+  const r = { id: roomSeq++, kind, size, code: kind === 'lobby' ? newCode() : null, rounds: (opts && opts.rounds) || C.DEFAULT_LENGTH, timer: opts && opts.timer != null ? opts.timer : C.DEFAULT_TIMER, host: null, members: [], T: null, clock: null, wait: null, startAt: 0 };
   rooms.set(r.id, r);
   return r;
 }
 function lobbyInfo(r) {
-  return { t: 'lobby', kind: r.kind, code: r.code, size: r.size, rounds: r.rounds, host: r.host, players: r.members.map((tk) => ({ name: clients.get(tk).name, me: false, token: tk === r.host ? 'host' : '' })), startAt: r.startAt, max: C.MAX_HUMANS };
+  return { t: 'lobby', kind: r.kind, code: r.code, size: r.size, rounds: r.rounds, timer: r.timer, host: r.host, players: r.members.map((tk) => ({ name: clients.get(tk).name, me: false, token: tk === r.host ? 'host' : '' })), startAt: r.startAt, max: C.MAX_HUMANS };
 }
 function broadcastLobby(r) { const info = lobbyInfo(r); for (const tk of r.members) send(clients.get(tk), Object.assign({}, info, { isHost: tk === r.host })); }
 
@@ -56,45 +56,42 @@ function leaveRoom(c) {
   if (r.T) { const p = r.T.byId.get(c.token); if (p) p.away = true; checkRound(r); return; }
   r.members = r.members.filter((t) => t !== c.token);
   if (r.host === c.token) r.host = r.members[0] || null;
-  if (!r.members.length) { clearTimeout(r.timer); rooms.delete(r.id); if (queues.get(r.size) === r) queues.delete(r.size); }
+  if (!r.members.length) { clearTimeout(r.wait); rooms.delete(r.id); if (queues.get(r.size) === r) queues.delete(r.size); }
   else broadcastLobby(r);
 }
 
 function startRoom(r) {
   if (r.T) return;
-  clearTimeout(r.timer);
+  clearTimeout(r.wait);
   if (queues.get(r.size) === r) queues.delete(r.size);
-  r.T = new AB.Tournament({ size: r.size, rounds: r.rounds, humans: r.members.map((tk) => ({ id: tk, name: clients.get(tk).name })) });
+  r.T = new AB.Tournament({ size: r.size, rounds: r.rounds, timer: r.timer, humans: r.members.map((tk) => ({ id: tk, name: clients.get(tk).name })) });
   r.T.start();
-  newDeadline(r);
+  r.clock = new AB.RoundClock(r.T, { force: (p) => { r.T.act(p.id, { type: 'ready' }); sendState(r, p.id, false); }, check: () => checkRound(r) });
+  r.clock.start();
   pushStates(r);
 }
-function newDeadline(r) {
-  clearTimeout(r.timer);
-  r.deadline = Date.now() + C.PREP_SECONDS * 1000;
-  r.timer = setTimeout(() => resolveRoom(r), C.PREP_SECONDS * 1000);
-}
+function sendState(r, tk, quiet) { const c = clients.get(tk); if (c && c.room === r.id) send(c, { t: 'state', view: r.T.view(tk), deadline: r.T.deadline, now: Date.now(), quiet }); }
 function pushStates(r) {
-  for (const tk of r.members) { const c = clients.get(tk); if (c && c.room === r.id) send(c, { t: 'state', view: r.T.view(tk), deadline: r.deadline, now: Date.now() }); }
+  for (const tk of r.members) sendState(r, tk, false);
 }
 function connectedHumans(r) { return r.members.filter((tk) => { const c = clients.get(tk); return c && c.room === r.id && c.ws && c.ws.readyState === 1; }); }
 function checkRound(r) {
   if (!r.T || r.T.ended) return;
   const live = connectedHumans(r);
-  if (!live.length) return; // nobody watching: the timer keeps going, room expires later
+  if (!live.length) return; // nobody watching: the room expires later
   if (live.every((tk) => r.T.byId.get(tk).ready)) resolveRoom(r);
   else { const n = live.filter((tk) => r.T.byId.get(tk).ready).length; for (const tk of live) send(clients.get(tk), { t: 'ready', n, of: live.length }); }
 }
 function resolveRoom(r) {
   if (!r.T || r.T.ended) return;
-  clearTimeout(r.timer);
+  r.clock.stop();
   // players without a connection play on autopilot
   for (const tk of r.members) { const c = clients.get(tk); const p = r.T.byId.get(tk); if (!c || c.room !== r.id || !c.ws || c.ws.readyState !== 1) { p.bot = true; r.T.botPrep(p); p.bot = false; } }
   r.T.resolve();
-  if (r.T.ended) { clearTimeout(r.timer); r.deadline = 0; pushStates(r); setTimeout(() => rooms.delete(r.id), 30 * 60 * 1000); return; }
-  newDeadline(r);
+  if (r.T.ended) { pushStates(r); setTimeout(() => rooms.delete(r.id), 30 * 60 * 1000); return; }
+  r.clock.start();
   pushStates(r);
-  if (!connectedHumans(r).length && Date.now() - (r.lastSeen || 0) > 5 * 60 * 1000) { clearTimeout(r.timer); rooms.delete(r.id); }
+  if (!connectedHumans(r).length && Date.now() - (r.lastSeen || 0) > 5 * 60 * 1000) { r.clock.stop(); rooms.delete(r.id); }
 }
 
 wss.on('connection', (ws) => {
@@ -119,13 +116,14 @@ wss.on('connection', (ws) => {
       case 'queue': {
         const size = C.SIZES.includes(+m.size) ? +m.size : 128;
         let q = queues.get(size);
-        if (!q) { q = createRoom('queue', size); queues.set(size, q); q.startAt = Date.now() + C.QUEUE_WAIT * 1000; q.timer = setTimeout(() => startRoom(q), C.QUEUE_WAIT * 1000); }
+        if (!q) { q = createRoom('queue', size); queues.set(size, q); q.startAt = Date.now() + C.QUEUE_WAIT * 1000; q.wait = setTimeout(() => startRoom(q), C.QUEUE_WAIT * 1000); }
         joinRoom(c, q); break;
       }
       case 'createLobby': {
         const size = C.SIZES.includes(+m.size) ? +m.size : 128;
         const rounds = C.LENGTHS.includes(+m.rounds) ? +m.rounds : C.DEFAULT_LENGTH;
-        joinRoom(c, createRoom('lobby', size, { rounds })); break;
+        const timer = C.TIMERS.includes(+m.timer) ? +m.timer : C.DEFAULT_TIMER;
+        joinRoom(c, createRoom('lobby', size, { rounds, timer })); break;
       }
       case 'joinLobby': {
         const target = [...rooms.values()].find((x) => x.kind === 'lobby' && x.code === String(m.code) && !x.T);
@@ -137,6 +135,7 @@ wss.on('connection', (ws) => {
         if (r && !r.T && r.host === c.token && r.kind === 'lobby') {
           if (C.SIZES.includes(+m.size)) r.size = +m.size;
           if (C.LENGTHS.includes(+m.rounds)) r.rounds = +m.rounds;
+          if (C.TIMERS.includes(+m.timer)) r.timer = +m.timer;
           broadcastLobby(r);
         }
         break;
@@ -146,7 +145,7 @@ wss.on('connection', (ws) => {
         if (!r || !r.T || r.T.ended) break;
         const err = r.T.act(c.token, m.a);
         if (err) send(c, { t: 'error', msg: err });
-        send(c, { t: 'state', view: r.T.view(c.token), deadline: r.deadline, now: Date.now(), quiet: !(m.a && m.a.type === 'ready') }); // ready = the fight happened: show it
+        sendState(r, c.token, !(m.a && m.a.type === 'ready')); // ready = the fight happened: show it
         if (m.a && m.a.type === 'ready') checkRound(r);
         break;
       }

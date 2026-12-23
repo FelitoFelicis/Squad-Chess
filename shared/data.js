@@ -13,18 +13,19 @@
     CHAMP_SHARE: [0.5, 0.25, 0.15, 0.10], // championship slots per league (higher league = more slots)
     START_GOLD: 10,
     START_UNIT: 'peasant',      // every squad starts with BOARD peasants
-    MAX_LEVEL: 6,
+    MAX_LEVEL: 10,              // Lv1-6 evolve through the tree, Lv7-10 level up the Lv6 form (better gear)
+    TREE_LEVEL: 6,              // last level with a new unit type
     ROUND_GOLD: 5,
     INTEREST_PER: 10, INTEREST_MAX: 3,
     WIN_GOLD: 1,
     REROLL_COST: 1,
-    EVOLVE_COST: [0, 5, 9, 14, 20, 28], // evolve price by the unit's current level (Lv1 -> Lv2 costs 5)
-    SHOP_UNITS: 2,              // evolve offers for your units
-    SHOP_ITEMS: 8,              // item offers (0-2 of these places hold perks / Satchel)
-    SHOP_BANNER_WEIGHT: 0.35,   // banners are this much rarer than other items in the shop
-    SHOP_POUCH_CHANCE: 0.3,     // chance that a perk place offers a Satchel (+1 item slot for a unit)
-    SHOP_PERKS_MAX: 2,          // perk places in the shop (0..max each roll)
-    POUCH_COST: 6,
+    EVOLVE_COST: [0, 5, 9, 14, 20, 28, 32, 36, 40, 44], // price by the unit's current level (Lv1 -> Lv2 costs 5)
+    SHOP_UNITS: 2,              // evolve offers (a unit type of yours + what it becomes)
+    SHOP_ITEM_BANDS: [3, 2, 1], // item offers: cheap (tier below), mid (tier), expensive (tier above)
+    SHOP_PERKS: 2,              // perk offers (one may be a Satchel)
+    BANNER_WEIGHT: 0.15,        // banners are this much rarer than other items (shop, events); loot has none
+    SHOP_POUCH_CHANCE: 0.25,    // chance that a perk offer is a Satchel (+1 item slot for a unit)
+    POUCH_COST: 10,
     ITEM_SLOTS_BASE: 3,         // item slots of a Lv1 unit
     ITEM_SLOTS_PER_LVL: 2,      // extra item slots per unit level (Lv2 5, Lv3 7, ...)
     EVENT_FIRST: 7, EVENT_EVERY: 5, // global events after these rounds
@@ -39,7 +40,9 @@
     ],
 
     BATTLE_DT: 0.1, BATTLE_MAX: 60, SUDDEN_DEATH: 40,
-    PREP_SECONDS: 75,           // multiplayer prep timer (includes watching the replay)
+    TIMERS: [0, 30, 60, 120, 240], // round timer options in seconds (0 = off); includes watching the replay
+    DEFAULT_TIMER: 60,          // multiplayer default (singleplayer: off)
+    SPARE_START: 5, SPARE_GAIN: 3, SPARE_MAX: 60, // spare time (s) used once the round timer runs out
     QUEUE_WAIT: 20,             // seconds the queue waits before filling with bots
     BOSS_ROUND: 4, BOSS_EVERY: 16,  // first boss after the opening, then every N rounds
   };
@@ -57,6 +60,7 @@
     arm:  { sym: 'arm', name: 'Armor', color: '#8ab4f8' },
     agi:  { sym: 'agi', name: 'Agility', color: '#69db7c' },
     crit: { sym: 'crit', name: 'Critical', color: '#da77f2' },
+    critDmg: { sym: 'critdmg', name: 'Critical damage', color: '#c77dff' },
   };
 
   // Item rarities. Every item has one fixed rarity; higher rarities are different items with extra abilities.
@@ -69,16 +73,21 @@
   ];
 
   // ---------- Abilities ----------
-  // trigger: attackN (every n attacks), hitN (every n times attacked), timer (every s seconds), start, death.
+  // trigger: attackN (every n attacks), hitN (every n times attacked), timer (every s seconds), start, death,
+  //   kill (it killed an enemy), crit (it landed a critical hit), dodge (it dodged), lowHp (once below 50% HP), allyDeath.
   // effect: dmg | heal | shield | buff | debuff | summon. Descriptions are written from the data (AB.abilDesc).
   const T = (every) => ({ trigger: 'timer', every }), A = (n) => ({ trigger: 'attackN', n }), H = (n) => ({ trigger: 'hitN', n });
   const S = { trigger: 'start' }, D = { trigger: 'death' };
+  const K = { trigger: 'kill' }, CR = { trigger: 'crit' }, DG = { trigger: 'dodge' }, LOW = { trigger: 'lowHp' }, AD = { trigger: 'allyDeath' };
   const ab = (trig, effect) => Object.assign({}, trig, { effect });
   const dmg = (target, mult, x) => Object.assign({ type: 'dmg', target, mult }, x);
   const heal = (target, mult, hpPct) => ({ type: 'heal', target, mult, hpPct: hpPct || 0 });
   const shield = (target, x) => Object.assign({ type: 'shield', target }, x);
   const buff = (stat, pct, dur, target) => ({ type: 'buff', stat, pct, dur, target: target || 'allAllies' });
   const debuff = (stat, pct, dur, target) => ({ type: 'debuff', stat, pct, dur, target: target || 'allEnemies' });
+  // Curses: named debuffs (see AB.CURSES). heal = healing received.
+  AB.CURSES = { atk: { name: 'Weakness', icon: 'c_weak' }, agi: { name: 'Slow', icon: 'c_slow' }, arm: { name: 'Armor Break', icon: 'c_break' }, heal: { name: 'Hex', icon: 'c_hex' } };
+  const curse = (stat, pct, dur, target) => debuff(stat, pct, dur, target || 'current');
   const summon = (token) => ({ type: 'summon', token });
   AB.ABIL = { T, A, H, S, D, ab, dmg, heal, shield, buff, debuff, summon };
 
@@ -291,110 +300,172 @@
       abilities: [{ trigger: 'attackN', n: 2, effect: { type: 'dmg', mult: 0.8, target: 'current', bounce: 2 } }], minRound: 32 },
     ogre:   { name: 'Ogre Warlord', role: 'melee', boss: true, hp: 420, atk: 19, arm: 16, agi: 38, crit: 0.1,
       abilities: [{ trigger: 'attackN', n: 3, effect: { type: 'dmg', mult: 0.9, target: 'frontRow' } }, { trigger: 'timer', every: 6, effect: { type: 'buff', stat: 'atk', pct: 0.15, dur: 99, target: 'self' } }], minRound: 999 },
+    bat:      { name: 'Cave Bat', role: 'melee', targeting: 'backmost', hp: 55, atk: 9, arm: 1, agi: 68, crit: 0.08, lifesteal: 0.2, abilities: [], minRound: 0 },
+    shroom:   { name: 'Shroomling', role: 'ranged', hp: 70, atk: 7, arm: 2, agi: 40, crit: 0.03, poisonOnHit: 0.3, abilities: [], minRound: 1 },
+    kobold:   { name: 'Kobold', role: 'melee', hp: 65, atk: 10, arm: 3, agi: 58, crit: 0.08, abilities: [], minRound: 2 },
+    bandit:   { name: 'Bandit', role: 'melee', targeting: 'weakest', hp: 80, atk: 12, arm: 3, agi: 60, crit: 0.15, abilities: [ab(A(3), curse('arm', 0.2, 3))], minRound: 4 },
+    scorpion: { name: 'Giant Scorpion', role: 'melee', hp: 110, atk: 11, arm: 9, agi: 48, crit: 0.06, poisonOnHit: 0.4, abilities: [ab(A(4), curse('agi', 0.3, 3))], minRound: 6 },
+    harpy:    { name: 'Harpy', role: 'melee', targeting: 'backmost', hp: 85, atk: 12, arm: 3, agi: 64, crit: 0.1, abilities: [], minRound: 7 },
+    mummy:    { name: 'Mummy', role: 'melee', hp: 160, atk: 11, arm: 7, agi: 36, crit: 0.04, abilities: [ab(H(3), curse('heal', 0.5, 4, 'attacker'))], minRound: 10 },
+    werewolf: { name: 'Werewolf', role: 'melee', hp: 150, atk: 15, arm: 6, agi: 58, crit: 0.12, lifesteal: 0.15, abilities: [ab(LOW, buff('atk', 0.4, 99, 'self'))], minRound: 13 },
+    gargoyle: { name: 'Gargoyle', role: 'melee', hp: 170, atk: 12, arm: 18, agi: 40, crit: 0.05, abilities: [], minRound: 15 },
+    cultist:  { name: 'Cultist', role: 'ranged', hp: 90, atk: 13, arm: 4, agi: 50, crit: 0.08, abilities: [ab(T(4), curse('heal', 0.4, 4, 'allEnemies'))], minRound: 18 },
+    banshee:  { name: 'Banshee', role: 'ranged', hp: 95, atk: 14, arm: 4, agi: 56, crit: 0.08, abilities: [ab(T(5), curse('atk', 0.2, 4, 'allEnemies'))], minRound: 21 },
+    minotaur: { name: 'Minotaur', role: 'melee', hp: 240, atk: 17, arm: 10, agi: 44, crit: 0.1, abilities: [ab(A(3), dmg('frontRow', 1.0))], minRound: 27 },
+    basilisk: { name: 'Basilisk', role: 'melee', hp: 210, atk: 14, arm: 12, agi: 46, crit: 0.06, abilities: [ab(T(5), curse('agi', 0.4, 3, 'allEnemies'))], minRound: 30 },
+    fireelem: { name: 'Fire Elemental', role: 'ranged', hp: 150, atk: 16, arm: 6, agi: 52, crit: 0.08, burnOnHit: 0.3, abilities: [ab(T(5), dmg('random3', 0.7, { burn: 0.3 }))], minRound: 36 },
+    frostgiant: { name: 'Frost Giant', role: 'melee', hp: 320, atk: 18, arm: 14, agi: 36, crit: 0.06, abilities: [ab(A(2), curse('agi', 0.3, 3))], minRound: 40 },
+    deathknight: { name: 'Death Knight', role: 'melee', hp: 280, atk: 19, arm: 16, agi: 46, crit: 0.12, abilities: [ab(A(3), curse('arm', 0.35, 4)), ab(K, heal('self', 0, 0.15))], minRound: 48 },
     demon:  { name: 'Demon Lord', role: 'melee', hp: 260, atk: 18, arm: 14, agi: 46, crit: 0.12,
       abilities: [{ trigger: 'timer', every: 5, effect: { type: 'dmg', mult: 1.0, target: 'allEnemies', burn: 0.3 } }], minRound: 44 },
   };
 
   /* Items: every item has one fixed rarity (r) and is a different item. Common items are basic stats,
-     Uncommon mix two stats, Rare add a mechanic, Epic and Legendary add an ability (abil, like unit abilities).
-     A unit carries each item at most once. Item slots: ITEM_SLOTS_BASE + ITEM_SLOTS_PER_LVL per level + Satchels.
+     Uncommon mix two stats, Rare add a mechanic (some an ability), Epic and Legendary add an ability (abil).
+     slot: what the item is (weapon, shield, head, chest, hands, feet, waist, cloak, neck, ring, trinket, banner).
+     A set never holds two items of one slot. A unit carries each item at most once.
        per:  bonus for the carrier.   aura: banner bonus for every unit on the field (row: 'front' | 'back').
      Effect keys: hp atk arm agi crit critDmg lifesteal burnOnHit poisonOnHit thorns armorPen startShield goldPerBattle
        dodge potion revive execute quick haste abilityPct hpPct atkPct agiPct regen (banner only) */
+  Object.assign(AB.ABIL, { K, CR, DG, LOW, AD });
+  AB.SLOTS = { weapon: 'Weapon', shield: 'Shield', head: 'Helmet', chest: 'Armor', hands: 'Gloves', feet: 'Boots', waist: 'Belt', cloak: 'Cloak', neck: 'Amulet', ring: 'Ring', trinket: 'Trinket', banner: 'Banner' };
+  const I = (name, r, slot, icon, set, per, abil, x) => Object.assign({ name, r, slot, icon, set: set || null, per: per || {} }, abil ? { abil } : {}, x);
+  const BN = (name, r, icon, aura, row) => ({ name, r, slot: 'banner', icon, banner: true, aura, row: row || null });
   AB.ITEMS = {
     // ---- Common: basic stats ----
-    sword:    { name: 'Short Sword', r: 0, type: 'weapon', icon: 'i_sword', set: 'warrior', per: { atk: 4 } },
-    bow:      { name: 'Shortbow', r: 0, type: 'weapon', icon: 'i_bow', set: 'hunter', per: { atk: 3, agi: 3 } },
-    dagger:   { name: 'Dagger', r: 0, type: 'weapon', icon: 'e_dagger', set: 'shadow', per: { atk: 2, crit: 0.04 } },
-    wand:     { name: 'Oak Wand', r: 0, type: 'weapon', icon: 'i_wand', set: 'arcane', per: { atk: 2, abilityPct: 0.06 } },
-    helm:     { name: 'Leather Cap', r: 0, type: 'armor', icon: 'i_helm', set: 'guardian', per: { hp: 20 } },
-    vest:     { name: 'Padded Vest', r: 0, type: 'armor', icon: 'i_plate', set: 'warrior', per: { arm: 4 } },
-    bracer:   { name: 'Leather Bracers', r: 0, type: 'armor', icon: 'i_bracer', set: 'hunter', per: { agi: 4, arm: 1 } },
-    buckler:  { name: 'Wooden Buckler', r: 0, type: 'armor', icon: 'i_buckler', set: 'guardian', per: { arm: 3, hp: 8 } },
-    belt:     { name: 'Rope Belt', r: 0, type: 'armor', icon: 'i_belt', per: { hp: 25 } },
-    boots:    { name: 'Boots', r: 0, type: 'trinket', icon: 'i_boots', per: { agi: 6 } },
-    ring:     { name: 'Copper Ring', r: 0, type: 'trinket', icon: 'i_ring', set: 'arcane', per: { hp: 10, atk: 1 } },
-    charm:    { name: 'Rabbit Foot', r: 0, type: 'trinket', icon: 'i_charm', set: 'shadow', per: { crit: 0.03, agi: 2 } },
-    bStone:   { name: 'Stone Banner', r: 0, type: 'banner', icon: 'b_stone', banner: true, aura: { arm: 3 } },
-    bHaste:   { name: 'Haste Banner', r: 0, type: 'banner', icon: 'b_haste', banner: true, aura: { agi: 4 } },
+    sword:     I('Short Sword', 0, 'weapon', 'i_sword', 'warrior', { atk: 4 }),
+    bow:       I('Shortbow', 0, 'weapon', 'i_bow', 'hunter', { atk: 3, agi: 3 }),
+    dagger:    I('Dagger', 0, 'weapon', 'e_dagger', 'shadow', { atk: 2, crit: 0.04 }),
+    wand:      I('Oak Wand', 0, 'weapon', 'i_wand', 'arcane', { atk: 2, abilityPct: 0.06 }),
+    ironhelm:  I('Iron Helm', 0, 'head', 'i_ironhelm', 'warrior', { arm: 3, hp: 10 }),
+    cap:       I('Leather Cap', 0, 'head', 'i_helm', 'guardian', { hp: 20 }),
+    vest:      I('Padded Vest', 0, 'chest', 'i_plate', null, { arm: 4 }),
+    bracer:    I('Leather Bracers', 0, 'hands', 'i_bracer', 'hunter', { agi: 4, arm: 1 }),
+    buckler:   I('Wooden Buckler', 0, 'shield', 'i_buckler', 'guardian', { arm: 3, hp: 8 }),
+    belt:      I('Rope Belt', 0, 'waist', 'i_belt', null, { hp: 25 }),
+    boots:     I('Boots', 0, 'feet', 'i_boots', null, { agi: 6 }),
+    ring:      I('Copper Ring', 0, 'ring', 'i_ring', 'arcane', { hp: 10, atk: 1 }),
+    charm:     I('Rabbit Foot', 0, 'trinket', 'i_charm', 'shadow', { crit: 0.03, agi: 2 }),
+    bStone:    BN('Stone Banner', 0, 'b_stone', { arm: 3 }),
+    bHaste:    BN('Haste Banner', 0, 'b_haste', { agi: 4 }),
     // ---- Uncommon: two stats ----
-    gsword:   { name: 'Broadsword', r: 1, type: 'weapon', icon: 'i_gsword', set: 'warrior', per: { atk: 6, hp: 10 } },
-    spear:    { name: 'Iron Spear', r: 1, type: 'weapon', icon: 'i_spear', set: 'hunter', per: { atk: 4, armorPen: 5 } },
-    mace:     { name: 'Spiked Mace', r: 1, type: 'weapon', icon: 'i_mace', set: 'guardian', per: { atk: 4, arm: 2 } },
-    xbow:     { name: 'Crossbow', r: 1, type: 'weapon', icon: 'i_xbow', set: 'hunter', per: { atk: 5, crit: 0.03 } },
-    staff:    { name: 'Crystal Staff', r: 1, type: 'weapon', icon: 'i_staff', set: 'arcane', per: { atk: 3, abilityPct: 0.12 } },
-    gaunt:    { name: 'Iron Gauntlets', r: 1, type: 'armor', icon: 'i_gaunt', set: 'warrior', per: { atk: 3, arm: 3 } },
-    shield:   { name: 'Kite Shield', r: 1, type: 'armor', icon: 'i_shield', set: 'guardian', per: { arm: 6, hp: 15 } },
-    cloak:    { name: 'Traveler Cloak', r: 1, type: 'armor', icon: 'i_cloak', set: 'shadow', per: { agi: 4, dodge: 0.05 } },
-    amulet:   { name: 'Life Amulet', r: 1, type: 'trinket', icon: 'i_amulet', set: 'guardian', per: { hp: 35, arm: 1 } },
-    tome:     { name: 'Spell Tome', r: 1, type: 'trinket', icon: 'i_tome', set: 'arcane', per: { abilityPct: 0.12, hp: 10 } },
-    lens:     { name: 'Eagle Lens', r: 1, type: 'trinket', icon: 'i_lens', per: { crit: 0.05, critDmg: 0.15 } },
-    drum:     { name: 'Battle Horn', r: 1, type: 'trinket', icon: 'i_drum', per: { quick: 0.3, atk: 2 } },
-    coin:     { name: 'Lucky Coin', r: 1, type: 'trinket', icon: 'i_coin', per: { goldPerBattle: 0.5 } },
-    bWar:     { name: 'War Banner', r: 1, type: 'banner', icon: 'b_war', banner: true, aura: { atk: 2 } },
-    bVigor:   { name: 'Vigor Banner', r: 1, type: 'banner', icon: 'b_vigor', banner: true, aura: { hp: 15 } },
-    // ---- Rare: a mechanic ----
-    axe:      { name: 'Executioner Axe', r: 2, type: 'weapon', icon: 'i_axe', set: 'warrior', per: { atk: 6, execute: 0.3 } },
-    hammer:   { name: 'War Hammer', r: 2, type: 'weapon', icon: 'i_hammer', set: 'warrior', per: { atk: 6, armorPen: 12 } },
-    flame:    { name: 'Flame Brand', r: 2, type: 'weapon', icon: 'i_flame', per: { atk: 5, burnOnHit: 0.2 } },
-    fang:     { name: 'Viper Fang', r: 2, type: 'weapon', icon: 'i_fang', set: 'shadow', per: { atk: 4, poisonOnHit: 0.25 } },
-    scythe:   { name: 'Reaper Scythe', r: 2, type: 'weapon', icon: 'i_scythe', set: 'shadow', per: { atk: 5, lifesteal: 0.12 } },
-    katana:   { name: 'Katana', r: 2, type: 'weapon', icon: 'i_katana', set: 'hunter', per: { atk: 5, crit: 0.06, critDmg: 0.3 } },
-    thorns:   { name: 'Thorn Mail', r: 2, type: 'armor', icon: 'i_thorns', set: 'guardian', per: { arm: 6, hp: 20, thorns: 0.2 } },
-    plate:    { name: 'Plate Mail', r: 2, type: 'armor', icon: 'i_plate', set: 'warrior', per: { arm: 9, hp: 25, startShield: 0.08 } },
-    crystal:  { name: 'Mana Crystal', r: 2, type: 'trinket', icon: 'i_crystal', set: 'arcane', per: { haste: 0.12, abilityPct: 0.08 } },
-    orb:      { name: 'Sage Orb', r: 2, type: 'trinket', icon: 'i_orb', set: 'arcane', per: { haste: 0.08, crit: 0.05, hp: 15 } },
-    potion:   { name: 'Healing Potion', r: 2, type: 'trinket', icon: 'i_potion', per: { potion: 0.4, hp: 15 } },
-    totem:    { name: 'War Totem', r: 2, type: 'trinket', icon: 'i_totem', per: { hp: 30, atk: 3, quick: 0.3 } },
-    bFront:   { name: 'Vanguard Banner', r: 2, type: 'banner', icon: 'b_front', banner: true, aura: { arm: 4, hp: 20 }, row: 'front' },
-    bBack:    { name: 'Archer Banner', r: 2, type: 'banner', icon: 'b_back', banner: true, aura: { atk: 3 }, row: 'back' },
-    bAim:     { name: 'Banner of Precision', r: 2, type: 'banner', icon: 'b_aim', banner: true, aura: { crit: 0.04 } },
+    gsword:    I('Broadsword', 1, 'weapon', 'i_gsword', null, { atk: 6, hp: 10 }),
+    spear:     I('Iron Spear', 1, 'weapon', 'i_spear', null, { atk: 4, armorPen: 5 }),
+    mace:      I('Spiked Mace', 1, 'weapon', 'i_mace', null, { atk: 4, arm: 2 }),
+    xbow:      I('Crossbow', 1, 'weapon', 'i_xbow', null, { atk: 5, crit: 0.03 }),
+    staff:     I('Crystal Staff', 1, 'weapon', 'i_staff', null, { atk: 3, abilityPct: 0.12 }),
+    gaunt:     I('Iron Gauntlets', 1, 'hands', 'i_gaunt', 'warrior', { atk: 3, arm: 3 }),
+    greaves:   I('Iron Greaves', 1, 'feet', 'i_greaves', 'warrior', { arm: 4, agi: 2 }),
+    hood:      I('Ranger Hood', 1, 'head', 'i_hood', 'hunter', { agi: 5, crit: 0.03 }),
+    wingboots: I('Swift Boots', 1, 'feet', 'i_wingboots', 'hunter', { agi: 8, dodge: 0.03 }),
+    lens:      I('Eagle Lens', 1, 'trinket', 'i_lens', 'hunter', { crit: 0.05, critDmg: 0.15 }),
+    shield:    I('Kite Shield', 1, 'shield', 'i_shield', 'templar', { arm: 6, hp: 15 }),
+    amulet:    I('Life Amulet', 1, 'neck', 'i_amulet', 'guardian', { hp: 35, arm: 1 }),
+    tome:      I('Spell Tome', 1, 'trinket', 'i_tome', 'arcane', { abilityPct: 0.12, hp: 10 }),
+    cloak:     I('Traveler Cloak', 1, 'cloak', 'i_cloak', 'shadow', { agi: 4, dodge: 0.05 }),
+    bones:     I('Bone Necklace', 1, 'neck', 'i_bonenecklace', 'berserker', { atk: 3, lifesteal: 0.04 }),
+    drum:      I('Battle Horn', 1, 'trinket', 'i_drum', null, { quick: 0.3, atk: 2 }),
+    coin:      I('Lucky Coin', 1, 'trinket', 'i_coin', null, { goldPerBattle: 0.5 }),
+    bWar:      BN('War Banner', 1, 'b_war', { atk: 2 }),
+    bVigor:    BN('Vigor Banner', 1, 'b_vigor', { hp: 15 }),
+    // ---- Rare: a mechanic, some with an ability ----
+    axe:       I('Executioner Axe', 2, 'weapon', 'i_axe', 'berserker', { atk: 6, execute: 0.3 }, [ab(K, buff('atk', 0.1, 99, 'self'))]),
+    hammer:    I('War Hammer', 2, 'weapon', 'i_hammer', null, { atk: 6, armorPen: 12 }),
+    flame:     I('Flame Brand', 2, 'weapon', 'i_flame', null, { atk: 5, burnOnHit: 0.2 }),
+    fang:      I('Viper Fang', 2, 'weapon', 'i_fang', null, { atk: 4, poisonOnHit: 0.25 }),
+    scythe:    I('Reaper Scythe', 2, 'weapon', 'i_scythe', null, { atk: 5, lifesteal: 0.1 }, [ab(K, heal('self', 0, 0.12))]),
+    katana:    I('Katana', 2, 'weapon', 'i_katana', null, { atk: 5, crit: 0.06, critDmg: 0.3 }),
+    plate:     I('Plate Mail', 2, 'chest', 'i_plate', 'warrior', { arm: 9, hp: 25, startShield: 0.08 }),
+    thorns:    I('Thorn Mail', 2, 'chest', 'i_thorns', 'guardian', { arm: 6, hp: 20, thorns: 0.2 }),
+    girdle:    I('Giant Girdle', 2, 'waist', 'i_girdle', 'guardian', { hp: 45, arm: 2 }, [ab(H(4), shield('self', { hpPct: 0.06 }))]),
+    wizhat:    I('Wizard Hat', 2, 'head', 'i_wizhat', 'arcane', { abilityPct: 0.12, haste: 0.06 }),
+    sgloves:   I('Assassin Gloves', 2, 'hands', 'i_shadowgloves', 'shadow', { crit: 0.06, agi: 4 }, [ab(CR, dmg('current', 0.3, { poison: 0.3 }))]),
+    blessring: I('Blessed Ring', 2, 'ring', 'i_blessring', 'templar', { hp: 20 }, [ab(LOW, heal('self', 0, 0.2))]),
+    crystal:   I('Mana Crystal', 2, 'trinket', 'i_crystal', null, { haste: 0.12, abilityPct: 0.08 }),
+    orb:       I('Sage Orb', 2, 'trinket', 'i_orb', null, { haste: 0.08, crit: 0.05, hp: 15 }),
+    potion:    I('Healing Potion', 2, 'trinket', 'i_potion', null, { potion: 0.4, hp: 15 }),
+    totem:     I('War Totem', 2, 'trinket', 'i_totem', 'berserker', { hp: 30, atk: 3, quick: 0.3 }),
+    bFront:    BN('Vanguard Banner', 2, 'b_front', { arm: 4, hp: 20 }, 'front'),
+    bBack:     BN('Archer Banner', 2, 'b_back', { atk: 3 }, 'back'),
+    bAim:      BN('Banner of Precision', 2, 'b_aim', { crit: 0.04 }),
     // ---- Epic: stats + an ability ----
-    stormblade: { name: 'Storm Blade', r: 3, type: 'weapon', icon: 'i_stormblade', set: 'warrior', per: { atk: 8 }, abil: [ab(A(4), dmg('random', 1.0, { bounce: 3 }))] },
-    frostbow:   { name: 'Frost Bow', r: 3, type: 'weapon', icon: 'i_frostbow', set: 'hunter', per: { atk: 7, agi: 5 }, abil: [ab(A(4), debuff('agi', 0.3, 3, 'current'))] },
-    bloodblade: { name: 'Blood Blade', r: 3, type: 'weapon', icon: 'i_bloodblade', set: 'shadow', per: { atk: 8, lifesteal: 0.12 }, abil: [ab(H(4), heal('self', 0, 0.08))] },
-    bonewand:   { name: 'Bone Wand', r: 3, type: 'weapon', icon: 'i_bonewand', set: 'arcane', per: { atk: 4, abilityPct: 0.1 }, abil: [ab(T(7), summon('skeleton'))] },
-    sunshield:  { name: 'Sun Shield', r: 3, type: 'armor', icon: 'i_sunshield', set: 'guardian', per: { arm: 9, hp: 30 }, abil: [ab(S, shield('allAllies', { hpPct: 0.08 }))] },
-    venomcloak: { name: 'Venom Cloak', r: 3, type: 'armor', icon: 'i_venom', set: 'shadow', per: { agi: 6, dodge: 0.08 }, abil: [ab(H(3), dmg('attacker', 0.5, { poison: 0.4 }))] },
-    feather:    { name: 'Phoenix Feather', r: 3, type: 'trinket', icon: 'i_feather', per: { revive: 0.35, hp: 20 } },
-    wardrum:    { name: 'War Drum', r: 3, type: 'trinket', icon: 'i_wardrum', per: { atk: 4 }, abil: [ab(T(8), buff('atk', 0.15, 4))] },
-    relic:      { name: 'Holy Relic', r: 3, type: 'trinket', icon: 'i_relic', set: 'guardian', per: { hp: 30 }, abil: [ab(T(6), heal('lowestAlly', 1.0, 0.04))] },
-    fireorb:    { name: 'Fire Orb', r: 3, type: 'trinket', icon: 'i_fireorb', set: 'arcane', per: { abilityPct: 0.1 }, abil: [ab(T(6), dmg('random', 1.2, { splash: 0.5, burn: 0.3 }))] },
-    bMedic:     { name: 'Medic Banner', r: 3, type: 'banner', icon: 'b_medic', banner: true, aura: { regen: 0.02 } },
+    stormblade: I('Storm Blade', 3, 'weapon', 'i_stormblade', null, { atk: 8 }, [ab(A(4), dmg('random', 1.0, { bounce: 3 }))]),
+    frostbow:   I('Frost Bow', 3, 'weapon', 'i_frostbow', null, { atk: 7, agi: 5 }, [ab(A(3), debuff('agi', 0.3, 3, 'current'))]),
+    bloodblade: I('Blood Blade', 3, 'weapon', 'i_bloodblade', null, { atk: 8, lifesteal: 0.12 }, [ab(H(4), heal('self', 0, 0.08))]),
+    bonewand:   I('Bone Wand', 3, 'weapon', 'i_bonewand', null, { atk: 4, abilityPct: 0.1 }, [ab(K, summon('skeleton'))]),
+    sunshield:  I('Sun Shield', 3, 'shield', 'i_sunshield', null, { arm: 9, hp: 30 }, [ab(S, shield('allAllies', { hpPct: 0.08 }))]),
+    venomcloak: I('Venom Cloak', 3, 'cloak', 'i_venom', null, { agi: 6, dodge: 0.08 }, [ab(H(3), dmg('attacker', 0.5, { poison: 0.4 }))]),
+    champbelt:  I('Champion Belt', 3, 'waist', 'i_champbelt', 'warrior', { hp: 30, atk: 4 }, [ab(A(3), buff('atk', 0.05, 99, 'self'))]),
+    robe:       I('Archmage Robe', 3, 'chest', 'i_robe', 'arcane', { hp: 25, abilityPct: 0.15 }, [ab(K, shield('allAllies', { hpPct: 0.06 }))]),
+    sboots:     I('Shadow Boots', 3, 'feet', 'i_shadowboots', 'shadow', { agi: 8, dodge: 0.1 }, [ab(DG, dmg('attacker', 1.2))]),
+    hornhelm:   I('Horned Helm', 3, 'head', 'i_hornhelm', 'berserker', { hp: 30, arm: 4 }, [ab(LOW, buff('atk', 0.4, 99, 'self'))]),
+    templarhelm:I('Templar Helm', 3, 'head', 'i_templarhelm', 'templar', { hp: 30, arm: 5 }, [ab(AD, heal('allAllies', 0.6, 0.06))]),
+    relic:      I('Holy Relic', 3, 'neck', 'i_relic', 'templar', { hp: 30 }, [ab(T(6), heal('lowestAlly', 1.0, 0.04))]),
+    feather:    I('Phoenix Feather', 3, 'trinket', 'i_feather', null, { revive: 0.35, hp: 20 }),
+    wardrum:    I('War Drum', 3, 'trinket', 'i_wardrum', null, { atk: 4 }, [ab(T(8), buff('atk', 0.15, 4))]),
+    fireorb:    I('Fire Orb', 3, 'trinket', 'i_fireorb', null, { abilityPct: 0.1 }, [ab(T(6), dmg('random', 1.2, { splash: 0.5, burn: 0.3 }))]),
+    bMedic:     BN('Medic Banner', 3, 'b_medic', { regen: 0.02 }),
     // ---- Legendary: strong stats + mechanic + ability ----
-    dragonslayer:  { name: 'Dragon Slayer', r: 4, type: 'weapon', icon: 'i_dragonslayer', set: 'warrior', per: { atk: 14, execute: 0.4, armorPen: 10 }, abil: [ab(A(4), dmg('current', 2.0, { splash: 0.5 }))] },
-    thunderhammer: { name: 'Thunder Hammer', r: 4, type: 'weapon', icon: 'i_thunderhammer', per: { atk: 12, arm: 5 }, abil: [ab(T(6), dmg('allEnemies', 0.8))] },
-    starbow:       { name: 'Star Bow', r: 4, type: 'weapon', icon: 'i_starbow', set: 'hunter', per: { atk: 10, crit: 0.12, critDmg: 0.4 }, abil: [ab(A(3), dmg('random3', 1.0))] },
-    aegis:         { name: 'Aegis', r: 4, type: 'armor', icon: 'i_aegis', set: 'guardian', per: { arm: 18, hp: 60, thorns: 0.15 }, abil: [ab(H(5), shield('allAllies', { hpPct: 0.05 }))] },
-    mantle:        { name: 'Night Mantle', r: 4, type: 'armor', icon: 'i_mantle', set: 'shadow', per: { dodge: 0.18, agi: 10, crit: 0.1 }, abil: [ab(S, dmg('backmost', 1.5))] },
-    crown:         { name: 'Crown of Kings', r: 4, type: 'trinket', icon: 'i_crown', per: { hp: 40, atk: 5 }, abil: [ab(S, buff('atk', 0.2, 99))] },
-    ringages:      { name: 'Ring of Ages', r: 4, type: 'trinket', icon: 'i_ringages', set: 'arcane', per: { haste: 0.2, abilityPct: 0.25 } },
-    heart:         { name: 'Mountain Heart', r: 4, type: 'trinket', icon: 'i_heart', per: { hp: 120, arm: 4 }, abil: [ab(T(5), heal('self', 0, 0.06))] },
+    dragonslayer:  I('Dragon Slayer', 4, 'weapon', 'i_dragonslayer', 'dragon', { atk: 14, execute: 0.4, armorPen: 10 }, [ab(A(4), dmg('current', 2.0, { splash: 0.5 }))]),
+    dragonmail:    I('Dragonscale Mail', 4, 'chest', 'i_dragonmail', 'dragon', { arm: 14, hp: 70 }, [ab(H(4), dmg('frontRow', 0.8, { burn: 0.4 }))]),
+    dragonfang:    I('Dragonfang Amulet', 4, 'neck', 'i_dragonamulet', 'dragon', { atk: 6, crit: 0.08 }, [ab(K, dmg('allEnemies', 0.8, { burn: 0.3 }))]),
+    thunderhammer: I('Thunder Hammer', 4, 'weapon', 'i_thunderhammer', null, { atk: 12, arm: 5 }, [ab(T(6), dmg('allEnemies', 0.8))]),
+    starbow:       I('Star Bow', 4, 'weapon', 'i_starbow', null, { atk: 10, crit: 0.12, critDmg: 0.4 }, [ab(CR, dmg('random3', 0.8))]),
+    aegis:         I('Aegis', 4, 'shield', 'i_aegis', null, { arm: 18, hp: 60, thorns: 0.15 }, [ab(H(5), shield('allAllies', { hpPct: 0.05 }))]),
+    mantle:        I('Night Mantle', 4, 'cloak', 'i_mantle', null, { dodge: 0.18, agi: 10, crit: 0.1 }, [ab(S, dmg('backmost', 1.5)), ab(DG, buff('crit', 0.3, 3, 'self'))]),
+    crown:         I('Crown of Kings', 4, 'head', 'i_crown', null, { hp: 40, atk: 5 }, [ab(S, buff('atk', 0.2, 99))]),
+    ringages:      I('Ring of Ages', 4, 'ring', 'i_ringages', null, { haste: 0.2, abilityPct: 0.25 }, [ab(AD, buff('atk', 0.25, 99, 'self'))]),
+    heart:         I('Mountain Heart', 4, 'trinket', 'i_heart', null, { hp: 120, arm: 4 }, [ab(T(5), heal('self', 0, 0.06))]),
+
+    // ---- Curse weapons (Rare to Legendary): weaken, slow, break armor or hex (less healing) ----
+    rustshiv:   I('Rusted Shiv', 2, 'weapon', 'i_rustshiv', null, { atk: 5, agi: 6 }, [ab(A(3), curse('arm', 0.25, 4))]),
+    thornwhip:  I('Thorn Whip', 2, 'weapon', 'i_thornwhip', null, { atk: 5, agi: 5 }, [ab(A(2), curse('agi', 0.25, 3))]),
+    boneclub:   I('Bone Club', 2, 'weapon', 'i_boneclub', null, { atk: 8, hp: 20 }, [ab(K, curse('atk', 0.15, 5, 'allEnemies'))]),
+    venomxbow:  I('Venom Crossbow', 2, 'weapon', 'i_venomxbow', null, { atk: 7, crit: 0.05 }, [ab(A(3), curse('heal', 0.5, 4))]),
+    chainflail: I('Chain Flail', 2, 'weapon', 'i_chainflail', null, { atk: 7, arm: 3 }, [ab(H(4), curse('agi', 0.3, 3, 'attacker'))]),
+    hexblade:   I('Hexblade', 3, 'weapon', 'i_hexblade', null, { atk: 12, crit: 0.05 }, [ab(CR, curse('atk', 0.25, 4))]),
+    frostmace:  I('Frost Mace', 3, 'weapon', 'i_frostmace', null, { atk: 11, arm: 4 }, [ab(A(3), curse('agi', 0.35, 4))]),
+    plaguesickle: I('Plague Sickle', 3, 'weapon', 'i_plaguesickle', null, { atk: 10, poisonOnHit: 0.2 }, [ab(A(4), curse('heal', 0.4, 5, 'frontRow'))]),
+    eyewand:    I('Evil Eye Wand', 3, 'weapon', 'i_eyewand', null, { atk: 8, abilityPct: 0.1 }, [ab(S, curse('atk', 0.1, 6, 'allEnemies'))]),
+    obsidianspear: I('Obsidian Spear', 3, 'weapon', 'i_obsidianspear', null, { atk: 13, armorPen: 4 }, [ab(A(3), curse('arm', 0.4, 4))]),
+    doomhammer: I('Doom Hammer', 4, 'weapon', 'i_doomhammer', null, { atk: 18, arm: 6 }, [ab(A(3), curse('arm', 0.3, 5, 'frontRow'))]),
+    hexstaff:   I('Hex Staff', 4, 'weapon', 'i_hexstaff', null, { atk: 12, abilityPct: 0.2 }, [ab(T(5), curse('heal', 0.4, 4, 'allEnemies')), ab(T(5), curse('atk', 0.15, 4, 'allEnemies'))]),
   };
   for (const id in AB.ITEMS) { const d = AB.ITEMS[id]; if (d.cost == null) d.cost = AB.RARITIES[d.r].cost + (d.banner ? 2 : 0); }
   // Hard caps for mechanics.
   AB.FX_CAP = { dodge: 0.45, potion: 0.9, revive: 0.8, execute: 1.5, quick: 0.95, haste: 0.5, crit: 0.9 };
-  // Item sets: a unit carrying 2 or 3 different items of one set gets the bonus.
+  // Item sets: one item of each slot. Carrying n different pieces gives the bonus for n (from 2 up to the set size, max 6).
   AB.SETS = {
-    warrior:  { name: 'Warrior set', 2: { atk: 4, arm: 3 }, 3: { atk: 10, arm: 6, execute: 0.15 } },
-    hunter:   { name: 'Hunter set', 2: { agi: 6, crit: 0.04 }, 3: { agi: 12, crit: 0.08, dodge: 0.05 } },
-    guardian: { name: 'Guardian set', 2: { hp: 40 }, 3: { hp: 100, thorns: 0.1 } },
-    arcane:   { name: 'Arcane set', 2: { abilityPct: 0.1 }, 3: { abilityPct: 0.2, haste: 0.1 } },
-    shadow:   { name: 'Shadow set', 2: { lifesteal: 0.05 }, 3: { dodge: 0.08, poisonOnHit: 0.1, lifesteal: 0.05 } },
+    warrior:   { name: 'Warrior set', 2: { atk: 4, arm: 3 }, 3: { atk: 7, arm: 5 }, 4: { atk: 10, arm: 8, execute: 0.1 }, 5: { atk: 14, arm: 10, execute: 0.15 }, 6: { atk: 18, arm: 14, execute: 0.25 } },
+    hunter:    { name: 'Hunter set', 2: { agi: 6, crit: 0.04 }, 3: { agi: 9, crit: 0.06 }, 4: { agi: 12, crit: 0.08, dodge: 0.04 }, 5: { agi: 16, crit: 0.1, critDmg: 0.25, dodge: 0.05 } },
+    guardian:  { name: 'Guardian set', 2: { hp: 40 }, 3: { hp: 70 }, 4: { hp: 100, thorns: 0.1 }, 5: { hp: 140, thorns: 0.15, startShield: 0.05 } },
+    arcane:    { name: 'Arcane set', 2: { abilityPct: 0.1 }, 3: { abilityPct: 0.15, haste: 0.05 }, 4: { abilityPct: 0.2, haste: 0.08 }, 5: { abilityPct: 0.3, haste: 0.12 } },
+    shadow:    { name: 'Shadow set', 2: { lifesteal: 0.05 }, 3: { lifesteal: 0.08, dodge: 0.03 }, 4: { lifesteal: 0.08, dodge: 0.06, poisonOnHit: 0.08 }, 5: { lifesteal: 0.1, dodge: 0.08, poisonOnHit: 0.12 } },
+    templar:   { name: 'Templar set', 2: { hp: 25, startShield: 0.05 }, 3: { hp: 40, startShield: 0.08, potion: 0.2 }, 4: { hp: 60, startShield: 0.12, potion: 0.3 } },
+    berserker: { name: 'Berserker set', 2: { atk: 3, lifesteal: 0.05 }, 3: { atk: 6, lifesteal: 0.08 }, 4: { atk: 10, lifesteal: 0.12, quick: 0.2 } },
+    dragon:    { name: 'Dragon set', 2: { atk: 8, hp: 40 }, 3: { atk: 15, hp: 80, burnOnHit: 0.15 } },
   };
-  // Perks: passive power-ups for one unit. They take no item slot, form no sets and stack.
+  // Set size = its pieces; a set never holds two items of one slot.
+  for (const k in AB.SETS) {
+    const ids = Object.keys(AB.ITEMS).filter((id) => AB.ITEMS[id].set === k), slots = ids.map((id) => AB.ITEMS[id].slot);
+    if (new Set(slots).size !== slots.length) throw new Error('set ' + k + ' has two items of one slot');
+    AB.SETS[k].size = ids.length; AB.SETS[k].items = ids;
+  }
+  // Perks: passive power-ups for one unit. They take no item slot, form no sets and stack, so they cost more.
   AB.PERKS = {
-    fortitude: { name: 'Fortitude', icon: 'p_fortitude', cost: 5, per: { hp: 20 } },
-    ferocity:  { name: 'Ferocity', icon: 'p_ferocity', cost: 5, per: { atk: 3 } },
-    ironskin:  { name: 'Iron Skin', icon: 'p_ironskin', cost: 5, per: { arm: 4 } },
-    quick:     { name: 'Quickness', icon: 'p_haste', cost: 5, per: { agi: 6 } },
-    precision: { name: 'Precision', icon: 'p_precision', cost: 6, per: { crit: 0.04, critDmg: 0.1 } },
-    sharpeye:  { name: 'Sharp Eye', icon: 'p_sniper', cost: 6, per: { armorPen: 5 } },
-    bulwark:   { name: 'Bulwark', icon: 'p_vanguard', cost: 6, per: { startShield: 0.06, thorns: 0.05 } },
-    scholar:   { name: 'Scholar', icon: 'p_scholar', cost: 6, per: { abilityPct: 0.1 } },
-    secondwind:{ name: 'Second Wind', icon: 'p_medic', cost: 6, per: { potion: 0.2 } },
-    bounty:    { name: 'Bounty Hunter', icon: 'p_bounty', cost: 6, per: { goldPerBattle: 0.3 } },
+    fortitude: { name: 'Fortitude', icon: 'p_fortitude', cost: 9, per: { hp: 30 } },
+    ferocity:  { name: 'Ferocity', icon: 'p_ferocity', cost: 9, per: { atk: 4 } },
+    ironskin:  { name: 'Iron Skin', icon: 'p_ironskin', cost: 9, per: { arm: 5 } },
+    quick:     { name: 'Quickness', icon: 'p_haste', cost: 9, per: { agi: 8 } },
+    precision: { name: 'Precision', icon: 'p_precision', cost: 10, per: { crit: 0.05, critDmg: 0.15 } },
+    sharpeye:  { name: 'Sharp Eye', icon: 'p_sniper', cost: 10, per: { armorPen: 8 } },
+    bulwark:   { name: 'Bulwark', icon: 'p_vanguard', cost: 10, per: { startShield: 0.08, thorns: 0.06 } },
+    scholar:   { name: 'Scholar', icon: 'p_scholar', cost: 10, per: { abilityPct: 0.12 } },
+    secondwind:{ name: 'Second Wind', icon: 'p_medic', cost: 10, per: { potion: 0.25 } },
+    bounty:    { name: 'Bounty Hunter', icon: 'p_bounty', cost: 10, per: { goldPerBattle: 0.4 } },
   };
+  // Lv7-10: the Lv6 form keeps levelling; its gear is drawn in a better metal.
+  AB.GEAR = { 7: { name: 'Silver', color: '#d8e2ee' }, 8: { name: 'Gold', color: '#ffd23f' }, 9: { name: 'Mythril', color: '#6fe0ff' }, 10: { name: 'Crimson', color: '#ff5a7a' } };
   // Special shop offer (not equipped).
   AB.SPECIALS = {
     pouch: { name: 'Satchel', icon: 's_satchel', desc: 'Perk: +1 item slot for one unit' },
@@ -417,12 +488,13 @@
 
   // ---------- Ability descriptions (written from the data) ----------
   const pc = (v) => Math.round(v * 100) + '%';
-  const STATN = { atk: 'Attack', arm: 'Armor', agi: 'Agility', hp: 'HP', crit: 'Critical' };
+  const STATN = { atk: 'Attack', arm: 'Armor', agi: 'Agility', hp: 'HP', crit: 'Critical chance', heal: 'healing received' };
   const TG = { current: 'the target', attacker: 'the attacker', random: 'a random enemy', random3: '3 random enemies', allEnemies: 'all enemies', frontRow: 'the front row',
     weakest: 'the weakest enemy', backmost: 'the back row', self: 'itself', allAllies: 'all allies', lowestAlly: 'the weakest ally' };
+  const TRIG = { start: 'Battle start', death: 'On death', kill: 'On kill', crit: 'On a critical hit', dodge: 'On dodge', lowHp: 'Once below 50% HP', allyDeath: 'When an ally dies' };
   const TOK = (id) => (AB.TOKENS[id] ? AB.TOKENS[id].name : id);
   AB.abilDesc = function (a) {
-    const t = a.trigger === 'timer' ? `Every ${a.every}s` : a.trigger === 'attackN' ? `Every ${a.n} attacks` : a.trigger === 'hitN' ? `Every ${a.n} hits taken` : a.trigger === 'start' ? 'Battle start' : 'On death';
+    const t = a.trigger === 'timer' ? `Every ${a.every}s` : a.trigger === 'attackN' ? `Every ${a.n} attacks` : a.trigger === 'hitN' ? `Every ${a.n} hits taken` : TRIG[a.trigger];
     const e = a.effect; let s;
     if (e.type === 'dmg') {
       s = `hit ${TG[e.target] || e.target} for ${pc(e.mult)} Attack${e.armMult ? ' + ' + e.armMult + 'x Armor' : ''}`;
@@ -432,10 +504,11 @@
     } else if (e.type === 'heal') s = `heal ${TG[e.target]} (${[e.mult ? pc(e.mult) + ' Attack' : '', e.hpPct ? pc(e.hpPct) + ' max HP' : ''].filter(Boolean).join(' + ')})`;
     else if (e.type === 'shield') s = `shield ${TG[e.target]} (${[e.flat ? e.flat : '', e.armMult ? e.armMult + 'x Armor' : '', e.hpPct ? pc(e.hpPct) + ' max HP' : ''].filter(Boolean).join(' + ')})`;
     else if (e.type === 'buff') s = `${e.target === 'self' ? 'itself' : 'all allies'} +${pc(e.pct)} ${STATN[e.stat]}${e.dur >= 99 ? (e.target === 'self' ? ', stacks' : ' for the fight') : ' for ' + e.dur + 's'}`;
-    else if (e.type === 'debuff') s = `${TG[e.target]} -${pc(e.pct)} ${STATN[e.stat]} for ${e.dur}s`;
+    else if (e.type === 'debuff') s = AB.CURSES[e.stat] ? `curse ${TG[e.target]} with ${AB.CURSES[e.stat].name} (-${pc(e.pct)} ${STATN[e.stat]}) for ${e.dur}s` : `${TG[e.target]} -${pc(e.pct)} ${STATN[e.stat]} for ${e.dur}s`;
     else s = `summon a ${TOK(e.token)}`;
     return t + ': ' + s + '.';
   };
   for (const id in AB.UNITS) for (const a of AB.UNITS[id].abilities) if (!a.desc) a.desc = AB.abilDesc(a);
   for (const id in AB.ITEMS) for (const a of AB.ITEMS[id].abil || []) if (!a.desc) a.desc = AB.abilDesc(a);
+  for (const id in AB.MONSTERS) for (const a of AB.MONSTERS[id].abilities) if (!a.desc) a.desc = AB.abilDesc(a);
 })(typeof window !== 'undefined' ? window : globalThis);

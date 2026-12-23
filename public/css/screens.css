@@ -1,11 +1,11 @@
 /* Squad Chess — screens: menu (buttons on the left, no window), lobby, end scene. */
 #menu::before, #lobby::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,5,12,.75) 0, rgba(8,5,12,.35) 34%, transparent 55%); }
 .menu-col { position: absolute; left: 6vw; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; gap: 26px; width: 460px; }
-.logo { font-family: var(--title); font-size: clamp(30px, 4.6vw, 58px); line-height: 1.15; color: #ffd23f; letter-spacing: 3px; text-shadow: 4px 4px 0 #7a3b00, 7px 7px 0 var(--edge); }
+.logo { font-family: var(--title); font-size: clamp(40px, 5.8vw, 76px); line-height: 1.02; color: #ffd23f; letter-spacing: 2px; text-shadow: 4px 4px 0 #7a3b00, 7px 7px 0 var(--edge); }
 .logo.small { font-size: clamp(20px, 3.5vw, 34px); text-align: center; }
 .menu-panel { display: none; flex-direction: column; gap: 14px; }
 .menu-panel.main, .menu-panel.sub.show { display: flex; }
-.menu-panel h2 { margin: 0; font-family: var(--title); font-size: 16px; color: #fff; text-shadow: 2px 2px 0 var(--edge); }
+.menu-panel h2 { margin: 0; font-family: var(--title); font-size: 24px; color: #fff; text-shadow: 2px 2px 0 var(--edge); }
 .menu-panel p, .menu-panel .pick b, .opt, .how, #lobbyInfo, #lobbySettings, #netStatus { text-shadow: 2px 2px 0 rgba(0,0,0,.8); }
 .mb { width: 300px; height: 62px; font-size: 22px; display: flex; align-items: center; gap: 14px; padding: 0 18px; text-align: left; }
 .mb i { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; }
@@ -17,6 +17,12 @@
 .seg button { padding: 6px 12px; font-size: 15px; --b1: #4c4157; --b2: #362d40; }
 .seg button.on { --b1: #e3a33c; --b2: #b97a1f; --bd: #2a1606; }
 .joinbox { display: flex; gap: 8px; align-items: center; }
+.lanbox { display: none; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 3px dashed rgba(255,255,255,.15); }
+.lanbox.on { display: flex; }
+.lanbox h3 { margin: 0; font-size: 19px; color: #fff; text-shadow: 2px 2px 0 var(--edge); }
+.lanrow { display: flex; align-items: center; gap: 10px; background: rgba(12,9,15,.8); border: 3px solid var(--edge); border-radius: 6px; padding: 6px 10px; text-shadow: none; color: var(--text); }
+.lanrow span { flex: 1; }
+.joinbox input.ip { width: 170px; letter-spacing: 0; }
 .joinbox input { width: 110px; text-align: center; letter-spacing: 4px; font-family: var(--num); font-weight: 800; }
 .opt { display: flex; gap: 10px; align-items: center; }
 .how ul { margin: 0; padding-left: 18px; line-height: 1.45; }
@@ -26,7 +32,7 @@
 
 .end-wrap { max-width: 1240px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; align-items: center; }
 .end-wrap .panel { width: 100%; padding: 14px; }
-.end-wrap h3 { font-family: var(--title); font-size: 12px; color: #fff; margin: 0 0 10px; }
+.end-wrap h3 { font-family: var(--title); font-size: 17px; color: #fff; margin: 0 0 10px; }
 #endMe { text-align: center; font-size: 22px; display: flex; gap: 8px; align-items: center; justify-content: center; }
 #podium { display: flex; gap: 14px; align-items: flex-end; }
 .pod { background: var(--panel); border: 3px solid var(--edge); border-radius: 6px; box-shadow: inset 0 0 0 2px var(--hi); padding: 10px 18px; text-align: center; min-width: 150px; display: flex; flex-direction: column; align-items: center; gap: 4px; }

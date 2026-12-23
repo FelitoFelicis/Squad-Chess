@@ -1,18 +1,19 @@
 /* Squad Chess — base: design tokens, fonts, panels, buttons, values.
-   Fonts: --font (Pixelify Sans) for text, --title (Press Start 2P) for headings,
-   --num (Rubik) for every number so values stay readable. */
+   Fonts: one readable font (Rubik) for everything: --font for text, --title (heavy) for headings,
+   --num for numbers (tabular). */
 :root {
-  --bg: #16121c; --panel: #2a2230; --panel2: #1c1622; --edge: #0c090f; --hi: #4d3d5a; --wood: #6b4a2e;
+  --bg: #16121c; --panel: #2a2230; --panel2: #1c1622; --edge: #0c090f; --hi: #4d3d5a; --wood: #6b4a2e; --perk: #b07a45;
   --text: #efe6d2; --muted: #a99db4; --good: #5fd35f; --bad: #ff5a5a;
   /* value colours: gold is reserved for gold */
   --c-gold: #ffcf33; --c-score: #7fe9ff; --c-rating: #ff9a5c;
-  --font: 'Pixelify Sans', 'Courier New', monospace;
-  --title: 'Press Start 2P', 'Courier New', monospace;
+  --font: 'Rubik', 'Segoe UI', system-ui, sans-serif;
+  --title: 'Rubik', 'Segoe UI', system-ui, sans-serif;
   --num: 'Rubik', 'Segoe UI', system-ui, sans-serif;
   --cell: clamp(60px, min(calc((100vh - 440px) / 2), calc((100vw - 330px) / 5)), 132px);
   --cw: 146px; /* card width */
 }
 * { box-sizing: border-box; }
+h1, h2, h3, h4, .logo, .ban, .dn, .fightbtn, .plate .nm, .sqhead { font-weight: 800; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 16px; overflow: hidden; user-select: none; -webkit-user-select: none; }
 button { font-family: var(--font); color: inherit; cursor: pointer; }
 input, select { font-family: var(--font); }

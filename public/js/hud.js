@@ -24,9 +24,7 @@
     $('#roundBox').innerHTML = `<div class="lbl">Round</div><div class="num big">${v.round}<small>/${v.total}</small></div><div class="sub">${phaseLabel()} ${qual ? '' : SC.leagueBadge(m.league, m.champ)}</div>`;
     $('#resBox').innerHTML =
       `<div class="res" title="Gold"><div class="lbl">Gold</div>${SC.gold(m.gold, 'lg')}</div>` +
-      `<div class="res" title="${qual ? 'Score' : 'Phase points (total score)'}"><div class="lbl">Score</div>${SC.score(qual ? m.score : m.pts, 'lg')}${qual ? '' : `<small class="tot">${m.score} total</small>`}</div>` +
-      `<div class="res" title="Combined strength of your squad"><div class="lbl">Squad rating</div>${SC.rating(m.power, 'lg')}</div>` +
-      `<div class="res" title="Your place in the tournament"><div class="lbl">Placement</div><span class="val lg place"><b>#${m.place}</b><small class="of">/${v.size}</small></span></div>`;
+      `<div class="res" title="Combined strength of your squad"><div class="lbl">Squad rating</div>${SC.rating(m.power, 'lg')}</div>`; // score and place: on the leaderboard
   };
 
   // Static: always describes the round you are preparing.
@@ -42,14 +40,36 @@
       `<div class="next">Next ${next}${S.deadline ? ' · <b id="timer" class="num"></b>' : ''}<span class="spacer"></span><span class="wl">${wl}</span></div>`;
   };
 
+  // Ladder movement: rows slide from where they were (FLIP) and your row shows how far you climbed or fell.
+  let ladder = { round: 0, place: 0 };
+  function animateLadder(L, before, move) {
+    for (const el of L.querySelectorAll('.lrow[data-id]')) {
+      const y0 = before.get(el.dataset.id); if (y0 == null) continue;
+      const dy = y0 - el.getBoundingClientRect().top; if (!dy) continue;
+      el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 700, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+    }
+    const me = L.querySelector('.lrow.me'); if (!me || !move) return;
+    me.classList.add(move > 0 ? 'climb' : 'fall');
+    const tag = SC.el('span', 'lmove ' + (move > 0 ? 'up' : 'down')); tag.textContent = (move > 0 ? '\u25B2' : '\u25BC') + Math.abs(move);
+    me.appendChild(tag);
+    const pl = me.querySelector('.pl'), from = ladder.prev, to = ladder.place, t0 = performance.now();
+    const step = (t) => { const k = Math.min(1, (t - t0) / 900); pl.textContent = '#' + Math.round(from + (to - from) * k); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  // Phones: the leaderboard opens and closes from the trophy button.
+  $('#leadBtn').onclick = () => { SC.sfx('click'); document.body.classList.toggle('lead-open'); };
   SC.renderLeader = () => {
-    const v = S.view, qual = v.phase === 'qual';
-    const row = (x) => `<div class="lrow ${x.id === v.me.id ? 'me' : ''} ${x.human ? 'human' : ''} top${x.place}"><span class="pl num">#${x.place}</span><span class="nm">${esc(x.name)}</span><span>${qual ? '' : SC.leagueBadge(x.league, x.champ)}</span><span class="sc num">${qual ? x.score : x.pts}</span></div>`;
+    const v = S.view, qual = v.phase === 'qual', L = $('#lead');
+    const before = new Map([...L.querySelectorAll('.lrow[data-id]')].map((el) => [el.dataset.id, el.getBoundingClientRect().top]));
+    let move = 0;
+    if (v.round !== ladder.round) { if (ladder.round && ladder.place) { move = ladder.place - v.me.place; ladder.prev = ladder.place; } ladder = Object.assign(ladder, { round: v.round, place: v.me.place }); }
+    const row = (x) => `<div class="lrow ${x.id === v.me.id ? 'me' : ''} ${x.human ? 'human' : ''} top${x.place}" data-id="${esc(x.id)}"><span class="pl num">#${x.place}</span><span class="nm">${esc(x.name)}</span><span>${qual ? '' : SC.leagueBadge(x.league, x.champ)}</span><span class="sc num">${qual ? x.score : x.pts}</span></div>`;
     // Top entries fill the box; you and up to 9 other human players are pinned to the bottom (by rank), then your wins and losses.
     const me = v.near.find((x) => x.id === v.me.id) || v.top.find((x) => x.id === v.me.id);
     const pinned = (me ? [me] : []).concat(v.rivals || []).sort((a, b) => a.place - b.place), pin = new Set(pinned.map((x) => x.id));
-    $('#lead').innerHTML = `<h3>Leaderboard</h3><div class="lrows">${v.top.filter((x) => !pin.has(x.id)).map(row).join('')}</div>` +
+    L.innerHTML = `<h3>Leaderboard</h3><div class="lrows">${v.top.filter((x) => !pin.has(x.id)).map(row).join('')}</div>` +
       `<div class="lme">${pinned.map(row).join('')}<div class="lwl"><span>Wins <b class="num w">${v.me.wins}</b></span><span>Losses <b class="num l">${v.me.losses}</b></span></div></div>`;
+    if (before.size || move) animateLadder(L, before, move);
   };
 
   // Lower centre of the arena. Shows only what is needed right now.

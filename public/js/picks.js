@@ -1,5 +1,5 @@
-/* Picks. Every choice uses the same view: the squad view (all unit info windows side by side) with the
-   offer cards on top. In order:
+/* Picks. Every choice uses the same view: the offer cards in the dock (bottom bar) and the squad view
+   (all unit info windows side by side) to choose the unit. In order:
    1. S.target: an explicit pick started by the client (which item a new item replaces)
    2. loot after a fight (item cards, or gold instead)
    3. global event (altar / merchant / treasure, a revealed mystery item)
@@ -24,7 +24,7 @@
   // Option cards; S.pickSel = the chosen one (units then answer to it).
   const optCards = (list, card) => list.map((o, i) => SC.card(card(o, { attrs: `data-opt="${i}"`, cls: 'pickable-card' + (S.pickSel === i ? ' chosen' : '') }))).join('');
   const bindOpts = (root, onOpt) => SC.$$('[data-opt]', root).forEach((c) => (c.onclick = () => { SC.sfx('click'); onOpt(+c.dataset.opt); }));
-  const choose = (i) => { S.pickSel = i; SC.renderSquadView(); };
+  const choose = (i) => { S.pickSel = i; SC.renderDock(); SC.renderSquadView(); };
   // A unit's answer to an item: can it take it, and does it replace one?
   const itemOk = (it) => (u) => AB.hasItem(u, it.id) ? { ok: false, label: 'Already carries it' } : AB.isFull(u) ? { ok: true, label: 'Replaces an item' } : { ok: true, label: 'Gets it' };
   // Give an item to a unit: a full unit first picks the item it loses. done(replace) sends the action.
